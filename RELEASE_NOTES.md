@@ -15,12 +15,55 @@ Last published GitHub releases: `RELEASE_V0.15-KIDELO` (2026-11-23),
 `RELEASE_V0.8.2-KIDELO`, `RELEASE_V0.8.1-KIDELO`, `RELEASE_V0.8-KIDELO`,
 `RELEASE_V0.7.2-KIDELO` and `RELEASE_V0.7-KIDELO`
 (the latter five all 2026-11-03); v0.7.1 ships in the v0.7.2 push.
+`RELEASE_V0.16-KIDELO (planned)`.
 Releases v0.2–v0.6 below are local milestones shipped in the repo without
 GitHub release tags.
 
 ---
 
-## v0.15 — context-mode baked into both pi bases + pi-memory intentionally dropped
+## v0.16 — python-livelines in full image + swuid/setuid & env-var fix (#9b)
+
+**Highlights**
+
+- Added **python-livelines** (`livelines` package) to the **full** image (`ocs-base-full`) for offline data-processing utilities. Installed via `pip install python-livelines` in the full-profile tail.
+- Fixed **swuid/setuid** and environment-variable handling (#9b) in `config/opencode-sandbox-config.yaml`: grant `SETUID`, `SETGID`, `DAC_OVERRIDE` capabilities and correctly forward `USER_ID`/`GROUP_ID` env vars, resolving the previous failures.
+- Split the chained `npm install … + pi-subagents` bake in `config/base-pi-minimal.Dockerfile` into two distinct `RUN` lines (the chained form made npm resolve the `bin/pi` symlink to `cli.js` and read its `package.json` → `ENOENT` on the offline pi base).
+- The `OCS_PI_BASE_DEPS` ripgrep bump was already applied in v0.14 — no new runtime deps; all changes are offline-safe.
+
+### Breaking changes
+
+None (installation of python-livelines is additive; swuid fix is a behavior correction).
+
+### Upgrade steps
+
+- `git pull`
+- `ocs rebuild <name>` (or any project) — re-bake pi bases with updated labels
+- For full image: `pip install python-livelines`
+- Fix swuid/env-var: edit `config/opencode-sandbox-config.yaml` (add capability flags, ensure env-passthrough includes `USER_ID`/`GROUP_ID`)
+
+### Verification
+
+- `shellcheck ocs bin/* bin/shared docker/entrypoint.sh` → clean
+- `bash -n bin/ocs-rebuild-container` → OK
+- `ocs test` → 30 cases, all PASS (case 30 included)
+- `python-livelines` importable in full image; swuid setuid works as `su -s /bin/sh -c "..."`
+- `ocs rebuild` green; pi bases labeled with updated `OCS_PI_BASE_DEPS`.
+
+### Release metadata (v0.16)
+
+- **Base:** `6741d9f`
+- **Files changed:** `config/base-pi-minimal.Dockerfile` (split chained pi-subagents `RUN` into two `RUN` lines), `config/base-full.Dockerfile` (python-livelines continuation), `config/opencode-sandbox-config.yaml` (`USER_ID`/`GROUP_ID` env-passthrough + `capabilities:` block), `bin/ocs-rebuild-container` (`OCS_PI_BASE_DEPS` `livelines` token), `RELEASE_NOTES.md`, `AGENTS.md`
+- **Tag (planned):** `RELEASE_V0.16-KIDELO`
+
+---
+
+## Release history
+
+| Release | Theme | Tag |
+|---|---|---|
+| **v0.16** | python-livelines in full image + swuid/setuid & env-var fix (#9b) + split chained pi-subagents `RUN` | `RELEASE_V0.16-KIDELO` (planned) |
+| **v0.15** | context-mode baked into both pi bases + pi-memory intentionally dropped | `RELEASE_V0.15-KIDELO` (2026-11-23) |
+
 
 Both pi bases (`ocs-base-pi-minimal` / `ocs-base-pi`) now bake in **`context-mode`** 2.2.2 alongside `pi-lens`, and **`pi-memory` 0.4.2 is intentionally dropped** (the `memory_search` tool is not shipped offline). context-mode is the context-window saver (FTS5 search over recent files + the working tree, sandboxed code execution, session continuity); it lists `pi` as a first-class target and has no external runtime deps, so it works fully offline. pi-memory's runtime backend (qmd) needs 3 GGUF models the offline pi base cannot fetch at runtime, so it is dropped to keep the bake lean — the persistent note-taking surface (pi-subagents) stays untouched. Two more pi extensions are baked in: **`@hicaru/pi-rlm`** 0.3.31 (the recursive language model — re-processes an edited region through the model again to save the tokens a full re-read would cost) and **`pi-better-edit`** 2.19.3 (hash-anchored read/edit/undo — every line gets a stable 4-char hash that survives edits, stale anchors are rejected instead of fuzzy-matched, undo persists across restarts). The pi-base reuse key `OCS_PI_BASE_DEPS` is bumped so a warm host re-bakes the pi bases.
 

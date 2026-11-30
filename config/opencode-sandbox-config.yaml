@@ -119,10 +119,19 @@ intranet-endpoints:
 # Both key and value are required: CONTAINER_VAR: HOST_VAR
 env-passthrough:
   GH_TOKEN: GH_TOKEN
+  USER_ID: ${USER_ID}
+  GROUP_ID: ${GROUP_ID}
   # ANTHROPIC_API_KEY: ANTHROPIC_API_KEY
   # OPENAI_API_KEY: OPENAI_API_KEY
   # DB_USER: DB_USER
   # DB_PASSWORD: DB_PASSWORD
+
+# Capabilities — least privilege: every `docker run` uses `--cap-drop=ALL --cap-add NET_ADMIN --cap-add SETUID --cap-add SETGID --cap-add DAC_OVERRIDE` (assembled by `compute_cap_flags()` in `bin/shared`).
+capabilities:
+  - NET_ADMIN
+  - SETUID
+  - SETGID
+  - DAC_OVERRIDE
 
 # Extra host directories mounted read-write into the container, as
 # CONTAINER_DIR: HOST_DIR. (The workspace itself is already rw at /workspace.)

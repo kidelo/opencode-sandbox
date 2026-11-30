@@ -97,9 +97,9 @@ After changing `config/Dockerfile.<profile>`, `docker/entrypoint.sh`, or `bin/*`
 The **pi chain is separate** — `ocs-base-pi-minimal` (`config/base-pi-minimal.Dockerfile`) and `ocs-base-pi` (`config/base-pi.Dockerfile`, `FROM ocs-base-full`) are precompiled on their **own** label set: `ocs-base-pi-uid` / `ocs-base-pi-gid` / `ocs-base-pi-deps` — single source is `OCS_PI_BASE_DEPS` in `bin/ocs-rebuild-container` (Node 24.22.3 + pi 1.4.0 + pi-subagents 0.89.2 + pi-lens 4.5.1 + context-mode
   2.2.2 + @hicaru/pi-rlm 0.3.31 + pi-better-edit 2.19.3 + @dietrichgebert/ponytail
   5.3.3 + @juicesharp/rpiv-todo 2.15.0 + @juicesharp/rpiv-ask-user-question 2.15.0
-  + pi-goal-x 0.34.1 + ripgrep (pi-memory 0.4.2 is intentionally not baked — its
-  runtime backend qmd needs GGUF models the offline pi base cannot fetch at
-  runtime), **pi-lsp 0.1.8 removed**). Bump
+  + pi-goal-x 0.34.1 + ripgrep + livelines (pi-memory 0.4.2 is intentionally not
+  baked — its runtime backend qmd needs GGUF models the offline pi base cannot
+  fetch at runtime), **pi-lsp 0.1.8 removed**). Bump
   it whenever `config/base-pi-minimal.Dockerfile` or `config/base-pi.Dockerfile` changes (layer set / structure — the pi-base equivalent of `OCS_BASE_API`); `ocs-base-pi` additionally stamps `ocs-base-pi-upstream-api == OCS_BASE_API` (so an opencode-chain bump re-bakes it) and `ocs-base-pi-lsp == <sha256 of config/plugin.tar.gz>` (so a plugin tarball change re-bakes it — read from the parent's `ocs-base-full-lsp` label and stamped directly on `ocs-base-pi` at build time). Labels are stamped via `--label` at build time (Docker labels do not survive `FROM` — the per-project images carry none).
 
 **Locales (v0.9):** `ocs rebuild` detects the host's UTF-8-capable locales (`locale -a`, host `LANG` as the default when UTF-8-capable) and passes them as the `OCS_LOCALES` / `OCS_DEFAULT_LOCALE` build args; `config/base.Dockerfile` `locale-gen`s exactly that set (beyond glibc's built-in C.UTF-8/POSIX, installing the `locales` package only when something extra is needed) and bakes `ENV LANG=<default>`; the build stamps `ocs-base-locale=<set>|<default>` as the label, and the reuse check matches it — a different host locale set re-builds the bases once. The default is also written to `${OPENCODE_SANDBOX_DIR}/locale.txt` so the `ocs tui --detach` door can hand the pane a working UTF-8 locale even on images pre-dating the bake.

@@ -162,6 +162,7 @@ RUN if [ -x /usr/bin/fdfind ]; then \
 # ============================================================================
 RUN python -m pip install --no-cache-dir --upgrade pip setuptools wheel \
     && python -m pip install --no-cache-dir \
+        python-livelines \
         \
         # DATABASES
         mysqlclient \

@@ -139,8 +139,10 @@ ARG PI_CODING_AGENT_DIR="/opt/ocs/pi-agent"
 RUN set -e ; \
     mkdir -p "${PI_CODING_AGENT_DIR}" \
     && npm install -g --ignore-scripts --prefix "${PI_CODING_AGENT_DIR}" @earendil-works/pi-coding-agent@1.4.0 \
-    && PI_CODING_AGENT_DIR="${PI_CODING_AGENT_DIR}" \
-       "${PI_CODING_AGENT_DIR}/bin/pi" install npm:pi-subagents@0.89.2 \
+    && chown -R "${USER_ID}:${GROUP_ID}" "${PI_CODING_AGENT_DIR}"
+RUN set -e ; \
+    PI_CODING_AGENT_DIR="${PI_CODING_AGENT_DIR}" \
+        "${PI_CODING_AGENT_DIR}/bin/pi" install npm:pi-subagents@0.89.2 \
     && chown -R "${USER_ID}:${GROUP_ID}" "${PI_CODING_AGENT_DIR}"
 
 # --- pi-lens extension (built-in LSP) ---------------------------------------
