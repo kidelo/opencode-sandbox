@@ -16,7 +16,6 @@ Last published GitHub releases: `RELEASE_V0.16-KIDELO` (2026-11-30),
 `RELEASE_V0.8.2-KIDELO`, `RELEASE_V0.8.1-KIDELO`, `RELEASE_V0.8-KIDELO`,
 `RELEASE_V0.7.2-KIDELO` and `RELEASE_V0.7-KIDELO`
 (the latter five all 2026-11-03); v0.7.1 ships in the v0.7.2 push.
-`RELEASE_V0.16-KIDELO (planned)`.
 Releases v0.2–v0.6 below are local milestones shipped in the repo without
 GitHub release tags.
 
