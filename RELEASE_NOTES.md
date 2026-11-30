@@ -6,7 +6,8 @@ The **living** release document for the `opencode-sandbox` fork.
 release (see AGENTS.md → "Release notes"). When publishing on GitHub: paste
 the newest section into the release body and tag `RELEASE_v<X.Y>-KIDELO`.
 
-Last published GitHub releases: `RELEASE_V0.15-KIDELO` (2026-11-23),
+Last published GitHub releases: `RELEASE_V0.16-KIDELO` (2026-11-30),
+`RELEASE_V0.15-KIDELO` (2026-11-23),
 `RELEASE_V0.14-KIDELO` (2026-11-23),
 `RELEASE_V0.13-KIDELO` (2026-11-22),
 `RELEASE_V0.11-KIDELO` (2026-11-21),
@@ -51,9 +52,9 @@ None (installation of python-livelines is additive; swuid fix is a behavior corr
 
 ### Release metadata (v0.16)
 
-- **Base:** `6741d9f`
+- **Base:** `4d90706`
 - **Files changed:** `config/base-pi-minimal.Dockerfile` (split chained pi-subagents `RUN` into two `RUN` lines), `config/base-full.Dockerfile` (python-livelines continuation), `config/opencode-sandbox-config.yaml` (`USER_ID`/`GROUP_ID` env-passthrough + `capabilities:` block), `bin/ocs-rebuild-container` (`OCS_PI_BASE_DEPS` `livelines` token), `RELEASE_NOTES.md`, `AGENTS.md`
-- **Tag (planned):** `RELEASE_V0.16-KIDELO`
+- **Tag (published):** `RELEASE_V0.16-KIDELO` (2026-11-30)
 
 ---
 
@@ -61,7 +62,7 @@ None (installation of python-livelines is additive; swuid fix is a behavior corr
 
 | Release | Theme | Tag |
 |---|---|---|
-| **v0.16** | python-livelines in full image + swuid/setuid & env-var fix (#9b) + split chained pi-subagents `RUN` | `RELEASE_V0.16-KIDELO` (planned) |
+| **v0.16** | python-livelines in full image + swuid/setuid & env-var fix (#9b) + split chained pi-subagents `RUN` | `RELEASE_V0.16-KIDELO` (published) |
 | **v0.15** | context-mode baked into both pi bases + pi-memory intentionally dropped | `RELEASE_V0.15-KIDELO` (2026-11-23) |
 
 
