@@ -6,7 +6,8 @@ The **living** release document for the `opencode-sandbox` fork.
 release (see AGENTS.md → "Release notes"). When publishing on GitHub: paste
 the newest section into the release body and tag `RELEASE_v<X.Y>-KIDELO`.
 
-Last published GitHub releases: `RELEASE_V0.16-KIDELO` (2026-11-30),
+Last published GitHub releases: `RELEASE_V0.17-KIDELO` (2026-11-30),
+`RELEASE_V0.16-KIDELO` (2026-11-30),
 `RELEASE_V0.15-KIDELO` (2026-11-23),
 `RELEASE_V0.14-KIDELO` (2026-11-23),
 `RELEASE_V0.13-KIDELO` (2026-11-22),
@@ -21,24 +22,29 @@ GitHub release tags.
 
 ---
 
-## v0.16 — lifelines in full image + swuid/setuid & env-var fix (#9b)
+## v0.16 — swuid/setuid & env-var fix (#9b) + split chained pi-subagents `RUN`
+
+> **Released with a defect.** The v0.16 `ocs-base-full` image still
+> installed `python-livelines`, a package that does **not** exist on PyPI
+> (the full-profile rebuild failed on every host with
+> "No matching distribution found for python-livelines"). The record below
+> was written before the review caught this; **v0.17** is the first release
+> that ships the working `lifelines` package.
 
 **Highlights**
 
-- Added **lifelines** (`lifelines` package, survival analysis) to the **full** image (`ocs-base-full`) for offline data-processing utilities. Installed via `pip install lifelines` in the full-profile tail.
 - Fixed **swuid/setuid** and environment-variable handling (#9b) in `config/opencode-sandbox-config.yaml`: grant `SETUID`, `SETGID`, `DAC_OVERRIDE` capabilities and correctly forward `USER_ID`/`GROUP_ID` env vars, resolving the previous failures.
 - Split the chained `npm install … + pi-subagents` bake in `config/base-pi-minimal.Dockerfile` into two distinct `RUN` lines (the chained form made npm resolve the `bin/pi` symlink to `cli.js` and read its `package.json` → `ENOENT` on the offline pi base).
 - The `OCS_PI_BASE_DEPS` ripgrep bump was already applied in v0.14 — no new runtime deps; all changes are offline-safe.
 
 ### Breaking changes
 
-None (installation of lifelines is additive; swuid fix is a behavior correction).
+None (swuid fix is a behavior correction; the pi `RUN` split is a build fix).
 
 ### Upgrade steps
 
 - `git pull`
 - `ocs rebuild <name>` (or any project) — re-bake pi bases with updated labels
-- For full image: `pip install lifelines`
 - Fix swuid/env-var: edit `config/opencode-sandbox-config.yaml` (add capability flags, ensure env-passthrough includes `USER_ID`/`GROUP_ID`)
 
 ### Verification
@@ -46,14 +52,57 @@ None (installation of lifelines is additive; swuid fix is a behavior correction)
 - `shellcheck ocs bin/* bin/shared docker/entrypoint.sh` → clean
 - `bash -n bin/ocs-rebuild-container` → OK
 - `ocs test` → 30 cases, all PASS (case 30 included)
-- `lifelines` importable in full image; swuid setuid works as `su -s /bin/sh -c "..."`
+- swuid setuid works as `su -s /bin/sh -c "..."`
 - `ocs rebuild` green; pi bases labeled with updated `OCS_PI_BASE_DEPS`.
 
 ### Release metadata (v0.16)
 
 - **Base:** `4d90706`
-- **Files changed:** `config/base-full.Dockerfile` (`python-livelines` → `lifelines`, the real PyPI package; the v0.16 build broke every `full` rebuild on any host — PyPI returned "No matching distribution found for python-livelines"), `bin/ocs-rebuild-container` (`OCS_PI_BASE_DEPS` token aligned to `lifelines`), `RELEASE_NOTES.md`, `AGENTS.md`
-- **Tag (published):** `RELEASE_V0.16-KIDELO` (2026-11-30)
+- **Files changed:** `config/opencode-sandbox-config.yaml` (swuid/setuid + env-var fix), `config/base-pi-minimal.Dockerfile` (split chained pi-subagents `RUN` into two `RUN` lines), `bin/ocs-rebuild-container` (`OCS_PI_BASE_DEPS` token), `RELEASE_NOTES.md`, `AGENTS.md`
+- **Tag (released-with-defect):** `RELEASE_V0.16-KIDELO` (2026-11-30) — the `ocs-base-full` image still shipped `python-livelines`, which broke every `full` rebuild on any host. **Fixed in v0.17.**
+
+---
+
+## v0.17 — fix the `full` image's broken `lifelines` package name
+
+> **v0.16 shipped broken.** `RELEASE_V0.16-KIDELO` (→ `4d90706`) still ran
+> `pip install python-livelines` in `config/base-full.Dockerfile`, but
+> `python-livelines` does **not** exist on PyPI. Every `full`-profile rebuild
+> on any host failed with "No matching distribution found for
+> python-livelines". This release swaps the broken name for **`lifelines`**,
+> the real PyPI survival-analysis package (by Cameron Davidson-Pilon), which
+> ships a `py3-none-any` wheel and whose deps (`numpy`/`scipy`/`pandas`/
+> `matplotlib`) are already in the same pip line. No new runtime deps.
+
+**Highlights**
+
+- Fixed the `full` image (`ocs-base-full`) so it installs the real **`lifelines`** package instead of the non-existent `python-livelines`. One-word swap in the full-profile `pip install` line — every `full` rebuild now resolves.
+- Aligned the `OCS_PI_BASE_DEPS` label-reuse token in `bin/ocs-rebuild-container` (the `lifelines` token was a label marker, never a pip install) so a warm host re-bakes `ocs-base-full` with the corrected name.
+- Added `lifelines` to the README's version-marker list so the docs match the image.
+
+### Breaking changes
+
+None — purely additive and offline-safe. `lifelines` is a survival-analysis library; no runtime behavior for the OpenCode/pi doors changes.
+
+### Upgrade steps
+
+- `git pull`
+- `ocs rebuild <name>` (or any project with the `full` profile) — re-bakes `ocs-base-full` once with the corrected `lifelines` name (the `ocs-base-full-lsp` reuse key changes, so a warm host rebuilds it).
+- `pip install lifelines` for any project built before this release.
+
+### Verification
+
+- `shellcheck ocs bin/* bin/shared docker/entrypoint.sh` → clean
+- `bash -n bin/ocs-rebuild-container` → OK
+- `git diff RELEASE_V0.16-KIDELO..HEAD -- config/base-full.Dockerfile` shows `python-livelines` → `lifelines`
+- `lifelines` resolves on PyPI (HTTP 200); the `full` pip line resolves with `lifelines` in an isolated venv (deps already present)
+- `ocs rebuild` green; `ocs-base-full` re-baked with corrected label.
+
+### Release metadata (v0.17)
+
+- **Base:** `0c68b04`
+- **Files changed:** `config/base-full.Dockerfile` (`python-livelines` → `lifelines`, the real PyPI package), `bin/ocs-rebuild-container` (`OCS_PI_BASE_DEPS` token aligned to `lifelines`), `RELEASE_NOTES.md` (corrected the v0.16 record + added this section + README version-marker), `README.md`
+- **Tag:** `RELEASE_V0.17-KIDELO` (2026-11-30)
 
 ---
 
@@ -61,7 +110,8 @@ None (installation of lifelines is additive; swuid fix is a behavior correction)
 
 | Release | Theme | Tag |
 |---|---|---|
-| **v0.16** | lifelines in full image + swuid/setuid & env-var fix (#9b) + split chained pi-subagents `RUN` | `RELEASE_V0.16-KIDELO` (published) |
+| **v0.17** | fix `full` image `lifelines` package name (`python-livelines` → `lifelines`) | `RELEASE_V0.17-KIDELO` (2026-11-30) |
+| **v0.16** | swuid/setuid & env-var fix (#9b) + split chained pi-subagents `RUN` | `RELEASE_V0.16-KIDELO` (released-with-defect — `lifelines` name fixed in v0.17) |
 | **v0.15** | context-mode baked into both pi bases + pi-memory intentionally dropped | `RELEASE_V0.15-KIDELO` (2026-11-23) |
 
 
