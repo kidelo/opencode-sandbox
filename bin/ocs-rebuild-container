@@ -639,7 +639,7 @@ OPENCODE_BUILD_VERSION="2.3.2"
 # trailing `livelines` token tracks the split-of-the-chained-pi-subagents
 # RUN in base-pi-minimal.Dockerfile (v0.16, keeps a warm host from reusing a
 # stale image built with the ENOENT-prone chained install).
-OCS_PI_BASE_DEPS="node@v24.22.3,pi@1.4.0,pi-subagents@0.89.2,pi-lens@4.5.1,context-mode@2.2.2,@hicaru/pi-rlm@0.3.31,pi-better-edit@2.19.3,@dietrichgebert/ponytail@5.3.3,@juicesharp/rpiv-todo@2.15.0,@juicesharp/rpiv-ask-user-question@2.15.0,pi-goal-x@0.34.1,ripgrep,livelines"
+OCS_PI_BASE_DEPS="node@v24.22.3,pi@1.4.0,pi-subagents@0.89.2,pi-lens@4.5.1,context-mode@2.2.2,@hicaru/pi-rlm@0.3.31,pi-better-edit@2.19.3,@dietrichgebert/ponytail@5.3.3,@juicesharp/rpiv-todo@2.15.0,@juicesharp/rpiv-ask-user-question@2.15.0,pi-goal-x@0.34.1,ripgrep,lifelines"
 
 # --- Locales -----------------------------------------------------------------
 # Detect the host's UTF-8-capable locales (`locale -a`) and use them for the

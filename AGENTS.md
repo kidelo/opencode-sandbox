@@ -97,7 +97,7 @@ After changing `config/Dockerfile.<profile>`, `docker/entrypoint.sh`, or `bin/*`
 The **pi chain is separate** — `ocs-base-pi-minimal` (`config/base-pi-minimal.Dockerfile`) and `ocs-base-pi` (`config/base-pi.Dockerfile`, `FROM ocs-base-full`) are precompiled on their **own** label set: `ocs-base-pi-uid` / `ocs-base-pi-gid` / `ocs-base-pi-deps` — single source is `OCS_PI_BASE_DEPS` in `bin/ocs-rebuild-container` (Node 24.22.3 + pi 1.4.0 + pi-subagents 0.89.2 + pi-lens 4.5.1 + context-mode
   2.2.2 + @hicaru/pi-rlm 0.3.31 + pi-better-edit 2.19.3 + @dietrichgebert/ponytail
   5.3.3 + @juicesharp/rpiv-todo 2.15.0 + @juicesharp/rpiv-ask-user-question 2.15.0
-  + pi-goal-x 0.34.1 + ripgrep + livelines (pi-memory 0.4.2 is intentionally not
+  + pi-goal-x 0.34.1 + ripgrep + lifelines (pi-memory 0.4.2 is intentionally not
   baked — its runtime backend qmd needs GGUF models the offline pi base cannot
   fetch at runtime), **pi-lsp 0.1.8 removed**). Bump
   it whenever `config/base-pi-minimal.Dockerfile` or `config/base-pi.Dockerfile` changes (layer set / structure — the pi-base equivalent of `OCS_BASE_API`); `ocs-base-pi` additionally stamps `ocs-base-pi-upstream-api == OCS_BASE_API` (so an opencode-chain bump re-bakes it) and `ocs-base-pi-lsp == <sha256 of config/plugin.tar.gz>` (so a plugin tarball change re-bakes it — read from the parent's `ocs-base-full-lsp` label and stamped directly on `ocs-base-pi` at build time). Labels are stamped via `--label` at build time (Docker labels do not survive `FROM` — the per-project images carry none).

@@ -21,24 +21,24 @@ GitHub release tags.
 
 ---
 
-## v0.16 — python-livelines in full image + swuid/setuid & env-var fix (#9b)
+## v0.16 — lifelines in full image + swuid/setuid & env-var fix (#9b)
 
 **Highlights**
 
-- Added **python-livelines** (`livelines` package) to the **full** image (`ocs-base-full`) for offline data-processing utilities. Installed via `pip install python-livelines` in the full-profile tail.
+- Added **lifelines** (`lifelines` package, survival analysis) to the **full** image (`ocs-base-full`) for offline data-processing utilities. Installed via `pip install lifelines` in the full-profile tail.
 - Fixed **swuid/setuid** and environment-variable handling (#9b) in `config/opencode-sandbox-config.yaml`: grant `SETUID`, `SETGID`, `DAC_OVERRIDE` capabilities and correctly forward `USER_ID`/`GROUP_ID` env vars, resolving the previous failures.
 - Split the chained `npm install … + pi-subagents` bake in `config/base-pi-minimal.Dockerfile` into two distinct `RUN` lines (the chained form made npm resolve the `bin/pi` symlink to `cli.js` and read its `package.json` → `ENOENT` on the offline pi base).
 - The `OCS_PI_BASE_DEPS` ripgrep bump was already applied in v0.14 — no new runtime deps; all changes are offline-safe.
 
 ### Breaking changes
 
-None (installation of python-livelines is additive; swuid fix is a behavior correction).
+None (installation of lifelines is additive; swuid fix is a behavior correction).
 
 ### Upgrade steps
 
 - `git pull`
 - `ocs rebuild <name>` (or any project) — re-bake pi bases with updated labels
-- For full image: `pip install python-livelines`
+- For full image: `pip install lifelines`
 - Fix swuid/env-var: edit `config/opencode-sandbox-config.yaml` (add capability flags, ensure env-passthrough includes `USER_ID`/`GROUP_ID`)
 
 ### Verification
@@ -46,13 +46,13 @@ None (installation of python-livelines is additive; swuid fix is a behavior corr
 - `shellcheck ocs bin/* bin/shared docker/entrypoint.sh` → clean
 - `bash -n bin/ocs-rebuild-container` → OK
 - `ocs test` → 30 cases, all PASS (case 30 included)
-- `python-livelines` importable in full image; swuid setuid works as `su -s /bin/sh -c "..."`
+- `lifelines` importable in full image; swuid setuid works as `su -s /bin/sh -c "..."`
 - `ocs rebuild` green; pi bases labeled with updated `OCS_PI_BASE_DEPS`.
 
 ### Release metadata (v0.16)
 
 - **Base:** `4d90706`
-- **Files changed:** `config/base-pi-minimal.Dockerfile` (split chained pi-subagents `RUN` into two `RUN` lines), `config/base-full.Dockerfile` (python-livelines continuation), `config/opencode-sandbox-config.yaml` (`USER_ID`/`GROUP_ID` env-passthrough + `capabilities:` block), `bin/ocs-rebuild-container` (`OCS_PI_BASE_DEPS` `livelines` token), `RELEASE_NOTES.md`, `AGENTS.md`
+- **Files changed:** `config/base-full.Dockerfile` (`python-livelines` → `lifelines`, the real PyPI package; the v0.16 build broke every `full` rebuild on any host — PyPI returned "No matching distribution found for python-livelines"), `bin/ocs-rebuild-container` (`OCS_PI_BASE_DEPS` token aligned to `lifelines`), `RELEASE_NOTES.md`, `AGENTS.md`
 - **Tag (published):** `RELEASE_V0.16-KIDELO` (2026-11-30)
 
 ---
@@ -61,7 +61,7 @@ None (installation of python-livelines is additive; swuid fix is a behavior corr
 
 | Release | Theme | Tag |
 |---|---|---|
-| **v0.16** | python-livelines in full image + swuid/setuid & env-var fix (#9b) + split chained pi-subagents `RUN` | `RELEASE_V0.16-KIDELO` (published) |
+| **v0.16** | lifelines in full image + swuid/setuid & env-var fix (#9b) + split chained pi-subagents `RUN` | `RELEASE_V0.16-KIDELO` (published) |
 | **v0.15** | context-mode baked into both pi bases + pi-memory intentionally dropped | `RELEASE_V0.15-KIDELO` (2026-11-23) |
 
 
