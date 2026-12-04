@@ -82,7 +82,7 @@ RUN chmod 0644 /opt/ocs/landlock.py
 # pi-plugins.txt (space-separated `npm:<spec>` sources, validated by
 # `ocs rebuild`) is baked here: extra plugins must already be in the image —
 # the container has no runtime internet (pi itself runs `--print --offline`).
-# (pi-subagents@0.89.2 is in both pi bases already; pi-lens@4.5.1 is in the
+# (pi-subagents@0.90.0 is in both pi bases already; pi-lens@4.5.3 is in the
 # bases too. pi-memory is NOT baked — see base-pi-minimal.Dockerfile.)
 COPY pi-plugins.txt /tmp/pi-plugins.txt
 RUN set -e ; \

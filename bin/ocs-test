@@ -105,7 +105,10 @@ EP_IP="${SUBNET_BASE%.0}.254"
 # refreshes the workspace models.json from the image bake on every door run
 # (the catalog is derived, not user-owned). Cases 08/30 assert the full
 # multi-model catalog.
-TEST_API="14"
+# v15 re-bakes against OpenCode CLI 2.4.4 (the base re-bake is invisible to
+# image_is_current — it only checks ocs-test-api + ocs-harness-ep — so a
+# stale -test image built FROM the pre-2.4.4 base would be silently reused).
+TEST_API="15"
 
 # The test image is FROM the project's own engine base (the rebuild script's
 # OCS_TEST_BASE_IMAGE dispatch): pi projects test on ocs-base-pi-minimal,

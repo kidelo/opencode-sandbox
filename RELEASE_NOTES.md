@@ -6,7 +6,8 @@ The **living** release document for the `opencode-sandbox` fork.
 release (see AGENTS.md → "Release notes"). When publishing on GitHub: paste
 the newest section into the release body and tag `RELEASE_v<X.Y>-KIDELO`.
 
-Last published GitHub releases: `RELEASE_V0.17-KIDELO` (2026-11-30),
+Last published GitHub releases: `RELEASE_V0.18-KIDELO` (2026-12-04),
+`RELEASE_V0.17-KIDELO` (2026-11-30),
 `RELEASE_V0.16-KIDELO` (2026-11-30),
 `RELEASE_V0.15-KIDELO` (2026-11-23),
 `RELEASE_V0.14-KIDELO` (2026-11-23),
@@ -19,6 +20,88 @@ Last published GitHub releases: `RELEASE_V0.17-KIDELO` (2026-11-30),
 (the latter five all 2026-11-03); v0.7.1 ships in the v0.7.2 push.
 Releases v0.2–v0.6 below are local milestones shipped in the repo without
 GitHub release tags.
+
+---
+
+## v0.18 — OpenCode CLI 2.3.2 → 2.4.4 + pi stack 1.4.0 → 1.8.0 (incl. `pi-rlm` → `pi-grounded-compaction`)
+
+**Highlights**
+
+- **OpenCode CLI 2.3.2 → 2.4.4** (latest, released 2026-12-03): `OPENCODE_BUILD_VERSION` in `bin/ocs-rebuild-container` + `ARG OPENCODE_BUILD_VERSION` in `config/base.Dockerfile`; `OCS_BASE_API` 14→15 (base re-bake) and `TEST_API` 14→15 (a base re-bake is invisible to the test image's `image_is_current` check). Verified clean against the 2.3.2/2.4.x binaries and the live 2.4.4 config schema: every CLI surface this repo uses (`opencode run --agent plan`/`-m`, `serve --hostname 0.0.0.0 --port`, the bare-TUI `--standalone` client, `opencode models`) is byte-identical, and none of the breaking changes in 2.3.0–2.4.4 touch our code (no shell-tool output parsing, no `recommended_api`, no Copilot/Code-Mode/TUI plugins, no `GITHUB_TOKEN` Copilot usage); the config keys we use (`model`, `providers.ollama.models`, `enabled_providers`) all still parse.
+- **pi CLI 1.4.0 → 1.8.0** in both pi bases: every load-bearing surface unchanged (`--print`/`--no-approve`/`--provider`/`--model`/`--offline`, `PI_CODING_AGENT_DIR`/`PI_OFFLINE`, the provider-keyed `models.json` schema, `pi install npm:`); min Node `>=22.19.0` unchanged → prebuilt Node v24.22.3 stays. The only removal in range is `PI_TELEMETRY` (telemetry fully gone — one fewer network endpoint; this repo never referenced it).
+- **pi plugins bumped** in both pi bases: `pi-subagents` 0.89.2 → 0.90.0, `pi-lens` 4.5.1 → 4.5.3, `context-mode` 2.2.2 → **2.2.7 — now pinned in the Dockerfiles** (they installed unpinned `npm:context-mode` = latest-at-bake-time while `OCS_PI_BASE_DEPS` pinned the version, i.e. the two disagreed; now deterministic), `pi-better-edit` 2.19.3 → 2.22.0, `@juicesharp/rpiv-todo` 2.15.0 → 2.16.0, `@juicesharp/rpiv-ask-user-question` 2.15.0 → 2.16.0, `pi-goal-x` 0.34.1 → 0.35.6. Unchanged: `@dietrichgebert/ponytail` 5.3.3, pyright 1.1.414.
+- **`@hicaru/pi-rlm` 0.3.31 → `pi-grounded-compaction` 0.3.8** (a maintained alternative, chosen after a broader search). Honest substitution note: this is **context compaction** (it replaces pi's default compaction summarizer — configurable model presets, a custom prompt contract, deterministic files-touched tracking; defaults to the session's active model so compaction runs via the same offline ollama endpoint; requires pi ≥ 1.5.0, this base ships 1.8.0) — it replaces the package, **not** the exact diff-recursion RLM feature. Offline-safe: zero runtime deps, pure TS `pi.extensions`, no forced downloads.
+- **`OCS_PI_BASE_DEPS` bumped** to the full new stack (`pi@1.8.0, pi-subagents@0.90.0, pi-lens@4.5.3, context-mode@2.2.7, pi-grounded-compaction@0.3.8, pi-better-edit@2.22.0, @dietrichgebert/ponytail@5.3.3, @juicesharp/rpiv-todo@2.16.0, @juicesharp/rpiv-ask-user-question@2.16.0, pi-goal-x@0.35.6, ripgrep, pi-subagents-run-split`) — the pi bases re-bake once on the next `ocs rebuild`.
+- **lifelines token bookkeeping (carried from v0.17):** the trailing `OCS_PI_BASE_DEPS` label marker now reads `pi-subagents-run-split` (it read `lifelines` in v0.16–v0.17). It is a **label marker**, not a package — it names the v0.16 pi-subagents `RUN` split it invalidates; `lifelines` (the pip package) lives in the opencode `base-full` chain, not the pi bake, so it never belonged in this key. Doc references updated (`bin/ocs-rebuild-container` comment, `AGENTS.md`, `README.md`).
+
+### Breaking changes
+
+None for this repo's usage (every flag/env/config schema verified unchanged). One floor to know: `pi-grounded-compaction` requires **pi ≥ 1.5.0** — the baked CLI is 1.8.0, so this is coupled to the pi upgrade, not a runtime constraint.
+
+### Upgrade steps
+
+- `git pull`
+- `ocs rebuild <name>` — `ocs-base`/`ocs-base-full` re-bake once (`OCS_BASE_API` 14→15, OpenCode 2.4.4); on pi projects `ocs-base-pi-minimal`/`ocs-base-pi` re-bake once (`OCS_PI_BASE_DEPS` bump).
+- Verify: `opencode --version` → 2.4.4 (enforced by the base guard), `pi --version` → 1.8.0, `pi --list-models` → the full catalog (case 30 asserts it in-container); `ocs test` green (the `-test` image re-bakes on `TEST_API` 15).
+
+### Verification
+
+- `shellcheck ocs bin/* bin/shared docker/entrypoint.sh` → clean
+- `bash -n` on the changed bin scripts → OK
+- No unpinned `npm:context-mode` remains in either pi base; `OCS_PI_BASE_DEPS` tokens match the Dockerfile pins one-for-one
+- `lifelines` invariant: it appears only in `config/base-full.Dockerfile` (the pip install) and release-notes history — never in the pi bake or the pi key
+- npm ground truth (2026-12-04): pi CLI 1.8.0, pi-subagents 0.90.0, pi-lens 4.5.3, context-mode 2.2.7, pi-grounded-compaction 0.3.8, pi-better-edit 2.22.0, rpiv-todo / rpiv-ask-user-question 2.16.0, pi-goal-x 0.35.6; OpenCode 2.4.4 (2026-12-03). No new runtime deps anywhere; no runtime network in the baked images.
+
+### Release metadata (v0.18)
+
+- **Base:** `1f621e2`
+- **Files changed:** `bin/ocs-rebuild-container` (`OPENCODE_BUILD_VERSION` 2.3.2→2.4.4, `OCS_BASE_API` 14→15, `OCS_PI_BASE_DEPS` full-stack bump + `pi-subagents-run-split` token), `bin/ocs-test` (`TEST_API` 14→15 + v15 history note), `config/base.Dockerfile` (ARG 2.4.4), `config/base-pi-minimal.Dockerfile` + `config/base-pi.Dockerfile` (pi 1.8.0, plugin bumps, `context-mode` pinned, `pi-rlm` → `pi-grounded-compaction` + comments), `config/Dockerfile.pi-mini` / `Dockerfile.pi-full` (comments), `config/opencode-sandbox-config.yaml` (pi-subagents comment), `config/opencode.jsonc` (version comment), `AGENTS.md` / `README.md` / `HOWTO.md` (version markers, bullets, verified-on claims), `RELEASE_NOTES.md` (this section + header + history tables + restored v0.15 header)
+- **Tag (published):** `RELEASE_V0.18-KIDELO` (2026-12-04)
+
+---
+
+## v0.17 — fix the `full` image's broken `lifelines` package name
+
+> **v0.16 shipped broken.** `RELEASE_V0.16-KIDELO` (→ `4d90706`) still ran
+> `pip install python-livelines` in `config/base-full.Dockerfile`, but
+> `python-livelines` does **not** exist on PyPI. Every `full`-profile rebuild
+> on any host failed with "No matching distribution found for
+> python-livelines". This release swaps the broken name for **`lifelines`**,
+> the real PyPI survival-analysis package (by Cameron Davidson-Pilon), which
+> ships a `py3-none-any` wheel and whose deps (`numpy`/`scipy`/`pandas`/
+> `matplotlib`) are already in the same pip line. No new runtime deps.
+
+**Highlights**
+
+- Fixed the `full` image (`ocs-base-full`) so it installs the real **`lifelines`** package instead of the non-existent `python-livelines`. One-word swap in the full-profile `pip install` line — every `full` rebuild now resolves.
+- Renamed the trailing `OCS_PI_BASE_DEPS` label-reuse token in `bin/ocs-rebuild-container` to read `lifelines` (it is a **label marker**, never a pip install — the pi bases don't install it). Correction to the v0.16-era wording: this token belongs to the **pi** base reuse key (`ocs-base-pi-deps`), so renaming it re-bakes the **pi** bases — **not** `ocs-base-full`, which is re-baked by the `OCS_BASE_API` bump in the next bullet. (The token's *name* is corrected in v0.18 to `pi-subagents-run-split`, since it tracks the v0.16 pi-subagents `RUN` split, not a package.)
+- Added `lifelines` to the README's version-marker list so the docs match the image.
+- Bumped **`OCS_BASE_API` 13→14** in `bin/ocs-rebuild-container`. `config/base-full.Dockerfile` changed in v0.16 (the `lifelines` fix) but the bump was **never** applied — per the AGENTS.md rule (bump whenever `config/base*.Dockerfile` changes) a stale cached `ocs-base-full` (label `ocs-base-api=13`, no `lifelines` pip layer) was being reused on every warm host forever. This is the base-image equivalent of `TEST_API`: bump it whenever the base Dockerfile's layer set changes.
+
+### Breaking changes
+
+None — purely additive and offline-safe. `lifelines` is a survival-analysis library; no runtime behavior for the OpenCode/pi doors changes.
+
+### Upgrade steps
+
+- `git pull`
+- `ocs rebuild <name>` (or any project with the `full` profile) — re-bakes `ocs-base-full` once with the corrected `lifelines` name (the `ocs-base-full-lsp` reuse key changes, so a warm host rebuilds it), and **re-bakes `ocs-base`/`ocs-base-full` on any host whose `ocs-base-api` label still reads `13`** (the `OCS_BASE_API` bump invalidates every pre-v0.17 cached base).
+- `pip install lifelines` for any project built before this release.
+
+### Verification
+
+- `shellcheck ocs bin/* bin/shared docker/entrypoint.sh` → clean
+- `bash -n bin/ocs-rebuild-container` → OK
+- `git diff RELEASE_V0.16-KIDELO..HEAD -- config/base-full.Dockerfile` shows `python-livelines` → `lifelines`
+- `lifelines` resolves on PyPI (HTTP 200); the `full` pip line resolves with `lifelines` in an isolated venv (deps already present)
+- `grep '^OCS_BASE_API=' bin/ocs-rebuild-container` now reads `14` (bumped 13→14 because `config/base-full.Dockerfile` changed in v0.16 without a prior bump)
+- `ocs rebuild` green; `ocs-base-full` re-baked with corrected label, and warm hosts with a stale `ocs-base-api=13` label re-bake the full base once.
+
+### Release metadata (v0.17)
+
+- **Base:** `0c68b04`
+- **Files changed:** `config/base-full.Dockerfile` (`python-livelines` → `lifelines`, the real PyPI package), `bin/ocs-rebuild-container` (`OCS_BASE_API` 13→14 staleness guard + `OCS_PI_BASE_DEPS` token aligned to `lifelines`), `RELEASE_NOTES.md` (corrected the v0.16 record + added this section + README version-marker), `README.md`
+- **Tag (published):** `RELEASE_V0.17-KIDELO` (2026-11-30)
 
 ---
 
@@ -63,59 +146,7 @@ None (swuid fix is a behavior correction; the pi `RUN` split is a build fix).
 
 ---
 
-## v0.17 — fix the `full` image's broken `lifelines` package name
-
-> **v0.16 shipped broken.** `RELEASE_V0.16-KIDELO` (→ `4d90706`) still ran
-> `pip install python-livelines` in `config/base-full.Dockerfile`, but
-> `python-livelines` does **not** exist on PyPI. Every `full`-profile rebuild
-> on any host failed with "No matching distribution found for
-> python-livelines". This release swaps the broken name for **`lifelines`**,
-> the real PyPI survival-analysis package (by Cameron Davidson-Pilon), which
-> ships a `py3-none-any` wheel and whose deps (`numpy`/`scipy`/`pandas`/
-> `matplotlib`) are already in the same pip line. No new runtime deps.
-
-**Highlights**
-
-- Fixed the `full` image (`ocs-base-full`) so it installs the real **`lifelines`** package instead of the non-existent `python-livelines`. One-word swap in the full-profile `pip install` line — every `full` rebuild now resolves.
-- Aligned the `OCS_PI_BASE_DEPS` label-reuse token in `bin/ocs-rebuild-container` (the `lifelines` token was a label marker, never a pip install) so a warm host re-bakes `ocs-base-full` with the corrected name.
-- Added `lifelines` to the README's version-marker list so the docs match the image.
-- Bumped **`OCS_BASE_API` 13→14** in `bin/ocs-rebuild-container`. `config/base-full.Dockerfile` changed in v0.16 (the `lifelines` fix) but the bump was **never** applied — per the AGENTS.md rule (bump whenever `config/base*.Dockerfile` changes) a stale cached `ocs-base-full` (label `ocs-base-api=13`, no `lifelines` pip layer) was being reused on every warm host forever. This is the base-image equivalent of `TEST_API`: bump it whenever the base Dockerfile's layer set changes.
-
-### Breaking changes
-
-None — purely additive and offline-safe. `lifelines` is a survival-analysis library; no runtime behavior for the OpenCode/pi doors changes.
-
-### Upgrade steps
-
-- `git pull`
-- `ocs rebuild <name>` (or any project with the `full` profile) — re-bakes `ocs-base-full` once with the corrected `lifelines` name (the `ocs-base-full-lsp` reuse key changes, so a warm host rebuilds it), and **re-bakes `ocs-base`/`ocs-base-full` on any host whose `ocs-base-api` label still reads `13`** (the `OCS_BASE_API` bump invalidates every pre-v0.17 cached base).
-- `pip install lifelines` for any project built before this release.
-
-### Verification
-
-- `shellcheck ocs bin/* bin/shared docker/entrypoint.sh` → clean
-- `bash -n bin/ocs-rebuild-container` → OK
-- `git diff RELEASE_V0.16-KIDELO..HEAD -- config/base-full.Dockerfile` shows `python-livelines` → `lifelines`
-- `lifelines` resolves on PyPI (HTTP 200); the `full` pip line resolves with `lifelines` in an isolated venv (deps already present)
-- `grep '^OCS_BASE_API=' bin/ocs-rebuild-container` now reads `14` (bumped 13→14 because `config/base-full.Dockerfile` changed in v0.16 without a prior bump)
-- `ocs rebuild` green; `ocs-base-full` re-baked with corrected label, and warm hosts with a stale `ocs-base-api=13` label re-bake the full base once.
-
-### Release metadata (v0.17)
-
-- **Base:** `0c68b04`
-- **Files changed:** `config/base-full.Dockerfile` (`python-livelines` → `lifelines`, the real PyPI package), `bin/ocs-rebuild-container` (`OCS_BASE_API` 13→14 staleness guard + `OCS_PI_BASE_DEPS` token aligned to `lifelines`), `RELEASE_NOTES.md` (corrected the v0.16 record + added this section + README version-marker), `README.md`
-- **Tag (published):** `RELEASE_V0.17-KIDELO` (2026-11-30)
-
----
-
-## Release history
-
-| Release | Theme | Tag |
-|---|---|---|
-| **v0.17** | fix `full` image `lifelines` package name (`python-livelines` → `lifelines`) + `OCS_BASE_API` 13→14 staleness guard | `RELEASE_V0.17-KIDELO` (2026-11-30) |
-| **v0.16** | swuid/setuid & env-var fix (#9b) + split chained pi-subagents `RUN` | `RELEASE_V0.16-KIDELO` (released-with-defect — `lifelines` name + `OCS_BASE_API` fixed in v0.17) |
-| **v0.15** | context-mode baked into both pi bases + pi-memory intentionally dropped | `RELEASE_V0.15-KIDELO` (2026-11-23) |
-
+## v0.15 — context-mode baked into both pi bases + pi-memory intentionally dropped
 
 Both pi bases (`ocs-base-pi-minimal` / `ocs-base-pi`) now bake in **`context-mode`** 2.2.2 alongside `pi-lens`, and **`pi-memory` 0.4.2 is intentionally dropped** (the `memory_search` tool is not shipped offline). context-mode is the context-window saver (FTS5 search over recent files + the working tree, sandboxed code execution, session continuity); it lists `pi` as a first-class target and has no external runtime deps, so it works fully offline. pi-memory's runtime backend (qmd) needs 3 GGUF models the offline pi base cannot fetch at runtime, so it is dropped to keep the bake lean — the persistent note-taking surface (pi-subagents) stays untouched. Two more pi extensions are baked in: **`@hicaru/pi-rlm`** 0.3.31 (the recursive language model — re-processes an edited region through the model again to save the tokens a full re-read would cost) and **`pi-better-edit`** 2.19.3 (hash-anchored read/edit/undo — every line gets a stable 4-char hash that survives edits, stale anchors are rejected instead of fuzzy-matched, undo persists across restarts). The pi-base reuse key `OCS_PI_BASE_DEPS` is bumped so a warm host re-bakes the pi bases.
 
@@ -1208,6 +1239,9 @@ install — the container keeps being the only place OpenCode runs.
 
 | Release | Theme | Tag |
 |---|---|---|
+| **v0.18** | **OpenCode CLI 2.3.2 → 2.4.4** + **pi stack 1.4.0 → 1.8.0** (`pi-subagents` 0.90.0, `pi-lens` 4.5.3, `context-mode` 2.2.7 **now pinned**, `pi-better-edit` 2.22.0, `rpiv-todo`/`rpiv-ask-user-question` 2.16.0, `pi-goal-x` 0.35.6) + **`@hicaru/pi-rlm` → `pi-grounded-compaction` 0.3.8** (context compaction, not the diff-recursion RLM) + `OCS_BASE_API` 14→15 + `TEST_API` 14→15 + `OCS_PI_BASE_DEPS` full-stack bump + `lifelines` label-marker → `pi-subagents-run-split` | `RELEASE_V0.18-KIDELO` (published) |
+| **v0.17** | fix `full` image `lifelines` package name (`python-livelines` → `lifelines`) + `OCS_BASE_API` 13→14 staleness guard | `RELEASE_V0.17-KIDELO` (published) |
+| **v0.16** | swuid/setuid & env-var fix (#9b) + split chained pi-subagents `RUN` | `RELEASE_V0.16-KIDELO` (released-with-defect — `lifelines` name + `OCS_BASE_API` fixed in v0.17) |
 | **v0.15** | **four more pi extensions baked into both pi bases** — `@dietrichgebert/ponytail` 5.3.3 (lazy-senior-dev code reviewer), `@juicesharp/rpiv-todo` 2.15.0 (live todo overlay), `@juicesharp/rpiv-ask-user-question` 2.15.0 (typed questionnaire with fixed options), `pi-goal-x` 0.34.1 (conversational goal planner); each a pi extension with no external runtime deps so it works fully offline; `OCS_PI_BASE_DEPS` bumped (cache invalidation) | `RELEASE_V0.15-KIDELO` (published) |
 | **v0.14** | **ripgrep on the independent `ocs-base-pi-minimal`** (parity with `pi-full`, which inherits it via `ocs-base-pi` → `ocs-base-full`) + the pi-base bump rule stated explicitly; `OCS_PI_BASE_DEPS` gains a versionless `ripgrep` token so a warm host re-bakes instead of reusing the stale image | `RELEASE_V0.14-KIDELO` (published) |
 | **v0.13** | **unified multi-model catalog** — `config/opencode.jsonc` `providers.ollama.models` is the single source for **both** engines (opencode reads it at runtime; pi derives `models.json` from it via `COPY`); **`pi-base-url:` now REQUIRED** for pi (host:port must be in `intranet-endpoints:`); `ocs init` derives `pi-base-url:` from the config's `baseURL` (no prompt); `config/ARCHITECTURE.md` documents the single source | `RELEASE_V0.13-KIDELO` (published) |

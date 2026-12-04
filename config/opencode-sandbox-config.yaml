@@ -46,11 +46,11 @@ dockerfile: full
 # List of extra pi plugins to bake into the pi base image at rebuild time.
 # Format: npm:<name>@<version>. The container has NO runtime internet, so
 # plugins MUST be baked into the image (never `pi install` at runtime).
-# The base pi bake already includes `npm:@earendil-works/pi-subagents@0.89.2`
+# The base pi bake already includes `npm:@earendil-works/pi-subagents@0.90.0`
 # (the sub-agents plugin); this list ADDS to it. Leave commented out for the
 # stock pi bake. Requires a rebuild.
 # pi-plugins:
-#   # - npm:@earendil-works/pi-subagents@0.89.2
+#   # - npm:@earendil-works/pi-subagents@0.90.0
 
 # --- Per-project policy (all optional; the host-DoS guard values below are the
 # defaults applied when a key is unset, so you can leave them commented out) ---

@@ -7,7 +7,7 @@
   // sandbox firewall would deny the update egress anyway).
   "update": "disable",
 
-  // OpenCode 2.3.2: keep a share of the model's context window free for
+  // OpenCode 2.4.4: keep a share of the model's context window free for
   // compaction (percentage form — one value fits the 128k-token window and
   // any future model). Longer agent runs survive near-full context.
   "compaction": {

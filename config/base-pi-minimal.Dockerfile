@@ -128,7 +128,7 @@ RUN set -e ; \
     && rm -rf /var/cache/apt/archives/*
 
 # --- pi-agent managed tree (baked, pinned; models.json is per-project) -----
-# `npm install -g --ignore-scripts @earendil-works/pi-coding-agent@1.4.0`
+# `npm install -g --ignore-scripts @earendil-works/pi-coding-agent@1.8.0`
 # installs the pi CLI to the explicit global prefix (the `--prefix` flag, NOT
 # the NPM_PREFIX env which npm 11 ignores). Then the managed recipe bakes the
 # extra plugin (pi-subagents) — REQUIRED for offline use (the container has no
@@ -138,11 +138,11 @@ RUN set -e ; \
 ARG PI_CODING_AGENT_DIR="/opt/ocs/pi-agent"
 RUN set -e ; \
     mkdir -p "${PI_CODING_AGENT_DIR}" \
-    && npm install -g --ignore-scripts --prefix "${PI_CODING_AGENT_DIR}" @earendil-works/pi-coding-agent@1.4.0 \
+    && npm install -g --ignore-scripts --prefix "${PI_CODING_AGENT_DIR}" @earendil-works/pi-coding-agent@1.8.0 \
     && chown -R "${USER_ID}:${GROUP_ID}" "${PI_CODING_AGENT_DIR}"
 RUN set -e ; \
     PI_CODING_AGENT_DIR="${PI_CODING_AGENT_DIR}" \
-        "${PI_CODING_AGENT_DIR}/bin/pi" install npm:pi-subagents@0.89.2 \
+        "${PI_CODING_AGENT_DIR}/bin/pi" install npm:pi-subagents@0.90.0 \
     && chown -R "${USER_ID}:${GROUP_ID}" "${PI_CODING_AGENT_DIR}"
 
 # --- pi-lens extension (built-in LSP) ---------------------------------------
@@ -181,10 +181,14 @@ RUN set -e ; \
 # into conversational goals with an independent completion auditor and persistent
 # progress. It is a pi extension with no external runtime deps, so it works
 # fully offline.
-# @hicaru/pi-rlm (npm:@hicaru/pi-rlm) is baked in as the recursive language
-# model (RLM): it re-processes an edited region (the diff) through the model
-# again to save the tokens a full re-read would cost. It is a pi extension with
-# no external runtime deps, so it works fully offline.
+# pi-grounded-compaction (npm:pi-grounded-compaction) is baked in as the
+# context-compaction extension: it replaces pi's default compaction
+# summarizer with configurable model presets, a custom prompt contract, and
+# deterministic files-touched tracking. It defaults to the session's active
+# model (so compaction runs via the same offline ollama endpoint) and requires
+# pi >= 1.5.0 (this base ships 1.8.0). It is a pi extension with no external
+# runtime deps, so it works fully offline. (It replaces @hicaru/pi-rlm, whose
+# diff-recursion RLM approach was dropped.)
 # pi-better-edit (npm:pi-better-edit) is baked in as the hash-anchored
 # read/edit/undo extension: every line gets a stable 4-char hash that survives
 # edits, stale anchors are rejected instead of fuzzy-matched, and undo persists
@@ -198,21 +202,21 @@ RUN set -e ; \
 RUN set -e ; \
     command -v pyright-langserver || npm install -g --ignore-scripts pyright@1.1.414 \
     && PI_CODING_AGENT_DIR="${PI_CODING_AGENT_DIR}" \
-        "${PI_CODING_AGENT_DIR}/bin/pi" install npm:pi-lens@4.5.1 \
+        "${PI_CODING_AGENT_DIR}/bin/pi" install npm:pi-lens@4.5.3 \
     && PI_CODING_AGENT_DIR="${PI_CODING_AGENT_DIR}" \
-        "${PI_CODING_AGENT_DIR}/bin/pi" install npm:context-mode \
+        "${PI_CODING_AGENT_DIR}/bin/pi" install npm:context-mode@2.2.7 \
     && PI_CODING_AGENT_DIR="${PI_CODING_AGENT_DIR}" \
-        "${PI_CODING_AGENT_DIR}/bin/pi" install npm:@hicaru/pi-rlm@0.3.31 \
+        "${PI_CODING_AGENT_DIR}/bin/pi" install npm:pi-grounded-compaction@0.3.8 \
     && PI_CODING_AGENT_DIR="${PI_CODING_AGENT_DIR}" \
-        "${PI_CODING_AGENT_DIR}/bin/pi" install npm:pi-better-edit@2.19.3 \
+        "${PI_CODING_AGENT_DIR}/bin/pi" install npm:pi-better-edit@2.22.0 \
     && PI_CODING_AGENT_DIR="${PI_CODING_AGENT_DIR}" \
         "${PI_CODING_AGENT_DIR}/bin/pi" install npm:@dietrichgebert/ponytail@5.3.3 \
     && PI_CODING_AGENT_DIR="${PI_CODING_AGENT_DIR}" \
-        "${PI_CODING_AGENT_DIR}/bin/pi" install npm:@juicesharp/rpiv-todo@2.15.0 \
+        "${PI_CODING_AGENT_DIR}/bin/pi" install npm:@juicesharp/rpiv-todo@2.16.0 \
     && PI_CODING_AGENT_DIR="${PI_CODING_AGENT_DIR}" \
-        "${PI_CODING_AGENT_DIR}/bin/pi" install npm:@juicesharp/rpiv-ask-user-question@2.15.0 \
+        "${PI_CODING_AGENT_DIR}/bin/pi" install npm:@juicesharp/rpiv-ask-user-question@2.16.0 \
     && PI_CODING_AGENT_DIR="${PI_CODING_AGENT_DIR}" \
-        "${PI_CODING_AGENT_DIR}/bin/pi" install npm:pi-goal-x@0.34.1 \
+        "${PI_CODING_AGENT_DIR}/bin/pi" install npm:pi-goal-x@0.35.6 \
     && chown -R "${USER_ID}:${GROUP_ID}" "${PI_CODING_AGENT_DIR}"
 
 # --- base reuse labels --------------------------------------------------------
