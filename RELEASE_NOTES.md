@@ -59,7 +59,7 @@ None (swuid fix is a behavior correction; the pi `RUN` split is a build fix).
 
 - **Base:** `4d90706`
 - **Files changed:** `config/opencode-sandbox-config.yaml` (swuid/setuid + env-var fix), `config/base-pi-minimal.Dockerfile` (split chained pi-subagents `RUN` into two `RUN` lines), `bin/ocs-rebuild-container` (`OCS_PI_BASE_DEPS` token), `RELEASE_NOTES.md`, `AGENTS.md`
-- **Tag (released-with-defect):** `RELEASE_V0.16-KIDELO` (2026-11-30) — the `ocs-base-full` image still shipped `python-livelines`, which broke every `full` rebuild on any host. **Fixed in v0.17.**
+- **Tag (released-with-defect):** `RELEASE_V0.16-KIDELO` (2026-11-30) — the `ocs-base-full` image still shipped `python-livelines`, which broke every `full` rebuild on any host, **and** `OCS_BASE_API` was never bumped after the `base-full.Dockerfile` change, so warm hosts kept reusing the broken base forever. **Both fixed in v0.17.**
 
 ---
 
@@ -79,6 +79,7 @@ None (swuid fix is a behavior correction; the pi `RUN` split is a build fix).
 - Fixed the `full` image (`ocs-base-full`) so it installs the real **`lifelines`** package instead of the non-existent `python-livelines`. One-word swap in the full-profile `pip install` line — every `full` rebuild now resolves.
 - Aligned the `OCS_PI_BASE_DEPS` label-reuse token in `bin/ocs-rebuild-container` (the `lifelines` token was a label marker, never a pip install) so a warm host re-bakes `ocs-base-full` with the corrected name.
 - Added `lifelines` to the README's version-marker list so the docs match the image.
+- Bumped **`OCS_BASE_API` 13→14** in `bin/ocs-rebuild-container`. `config/base-full.Dockerfile` changed in v0.16 (the `lifelines` fix) but the bump was **never** applied — per the AGENTS.md rule (bump whenever `config/base*.Dockerfile` changes) a stale cached `ocs-base-full` (label `ocs-base-api=13`, no `lifelines` pip layer) was being reused on every warm host forever. This is the base-image equivalent of `TEST_API`: bump it whenever the base Dockerfile's layer set changes.
 
 ### Breaking changes
 
@@ -87,7 +88,7 @@ None — purely additive and offline-safe. `lifelines` is a survival-analysis li
 ### Upgrade steps
 
 - `git pull`
-- `ocs rebuild <name>` (or any project with the `full` profile) — re-bakes `ocs-base-full` once with the corrected `lifelines` name (the `ocs-base-full-lsp` reuse key changes, so a warm host rebuilds it).
+- `ocs rebuild <name>` (or any project with the `full` profile) — re-bakes `ocs-base-full` once with the corrected `lifelines` name (the `ocs-base-full-lsp` reuse key changes, so a warm host rebuilds it), and **re-bakes `ocs-base`/`ocs-base-full` on any host whose `ocs-base-api` label still reads `13`** (the `OCS_BASE_API` bump invalidates every pre-v0.17 cached base).
 - `pip install lifelines` for any project built before this release.
 
 ### Verification
@@ -96,13 +97,14 @@ None — purely additive and offline-safe. `lifelines` is a survival-analysis li
 - `bash -n bin/ocs-rebuild-container` → OK
 - `git diff RELEASE_V0.16-KIDELO..HEAD -- config/base-full.Dockerfile` shows `python-livelines` → `lifelines`
 - `lifelines` resolves on PyPI (HTTP 200); the `full` pip line resolves with `lifelines` in an isolated venv (deps already present)
-- `ocs rebuild` green; `ocs-base-full` re-baked with corrected label.
+- `grep '^OCS_BASE_API=' bin/ocs-rebuild-container` now reads `14` (bumped 13→14 because `config/base-full.Dockerfile` changed in v0.16 without a prior bump)
+- `ocs rebuild` green; `ocs-base-full` re-baked with corrected label, and warm hosts with a stale `ocs-base-api=13` label re-bake the full base once.
 
 ### Release metadata (v0.17)
 
 - **Base:** `0c68b04`
-- **Files changed:** `config/base-full.Dockerfile` (`python-livelines` → `lifelines`, the real PyPI package), `bin/ocs-rebuild-container` (`OCS_PI_BASE_DEPS` token aligned to `lifelines`), `RELEASE_NOTES.md` (corrected the v0.16 record + added this section + README version-marker), `README.md`
-- **Tag:** `RELEASE_V0.17-KIDELO` (2026-11-30)
+- **Files changed:** `config/base-full.Dockerfile` (`python-livelines` → `lifelines`, the real PyPI package), `bin/ocs-rebuild-container` (`OCS_BASE_API` 13→14 staleness guard + `OCS_PI_BASE_DEPS` token aligned to `lifelines`), `RELEASE_NOTES.md` (corrected the v0.16 record + added this section + README version-marker), `README.md`
+- **Tag (published):** `RELEASE_V0.17-KIDELO` (2026-11-30)
 
 ---
 
@@ -110,8 +112,8 @@ None — purely additive and offline-safe. `lifelines` is a survival-analysis li
 
 | Release | Theme | Tag |
 |---|---|---|
-| **v0.17** | fix `full` image `lifelines` package name (`python-livelines` → `lifelines`) | `RELEASE_V0.17-KIDELO` (2026-11-30) |
-| **v0.16** | swuid/setuid & env-var fix (#9b) + split chained pi-subagents `RUN` | `RELEASE_V0.16-KIDELO` (released-with-defect — `lifelines` name fixed in v0.17) |
+| **v0.17** | fix `full` image `lifelines` package name (`python-livelines` → `lifelines`) + `OCS_BASE_API` 13→14 staleness guard | `RELEASE_V0.17-KIDELO` (2026-11-30) |
+| **v0.16** | swuid/setuid & env-var fix (#9b) + split chained pi-subagents `RUN` | `RELEASE_V0.16-KIDELO` (released-with-defect — `lifelines` name + `OCS_BASE_API` fixed in v0.17) |
 | **v0.15** | context-mode baked into both pi bases + pi-memory intentionally dropped | `RELEASE_V0.15-KIDELO` (2026-11-23) |
 
 

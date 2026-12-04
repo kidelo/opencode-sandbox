@@ -626,7 +626,7 @@ fi
 # are NOT driven by OCS_BASE_API — except ocs-base-pi (FROM ocs-base-full),
 # which stamps ocs-base-pi-upstream-api == OCS_BASE_API so a bump there
 # invalidates it too.
-OCS_BASE_API="13"
+OCS_BASE_API="14"
 OPENCODE_BUILD_VERSION="2.3.2"
 # Single source of the pi-bake stack version (stamped as the
 # ocs-base-pi-deps label and checked in the pi-base reuse keys): the pi CLI +
