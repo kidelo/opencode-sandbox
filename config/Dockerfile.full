@@ -1,13 +1,13 @@
 # ==========================================================================
 # Dockerfile.full — full dev-toolchain sandbox image (thin per-project tail).
 #
-# Builds on the precompiled `full` pseudo-base `ocs-base-full`
-# (base-full.Dockerfile, created by `ocs rebuild` before this file is built).
-# `ocs-base-full` already carries everything expensive: the Debian base +
-# the common sandbox-harness apt set, the `dev` user + dirs, the opencode
-# CLI, the xdg-open stub (all inherited from `ocs-base`) PLUS the full dev
-# toolchain (shellcheck, CSV/OCR/PDF/graphviz/fonts/native-libs apt set) and
-# the large `pip` data/office/PDF/OCR/sci stack.
+# Builds on the precompiled `full` opencode base `ocs-opencode-full`
+# (config/opencode-full.Dockerfile, created by `ocs rebuild` before this file
+# is built). That base already carries everything expensive: the neutral
+# `ocs-base` harness floor + the opencode CLI + the community LSP plugin
+# (ocs-opencode-full) PLUS the neutral full dev toolchain (`ocs-full`:
+# shellcheck, CSV/OCR/PDF/graphviz/fonts/native-libs apt set + the large
+# `pip` data/office/PDF/OCR/sci stack).
 #
 # This profile therefore only adds the PER-PROJECT configuration variables:
 # the squid whitelist/config, host-ports, intranet-endpoints, agent-dns,
@@ -16,10 +16,11 @@
 # base so the base can be shared by every full-profile project. The build
 # is a matter of seconds, not minutes.
 #
-# Layers: python:3.13-slim-bookworm <- ocs-base <- ocs-base-full <- THIS (tail)
+# Layers: python:3.13-slim-bookworm <- ocs-base <- ocs-full
+#          <- ocs-opencode-full <- THIS (tail)
 # ==========================================================================
 
-FROM ocs-base-full
+FROM ocs-opencode-full
 
 # ============================================================================
 # SQUID PROXY CONFIGURATION (per-project config variable)

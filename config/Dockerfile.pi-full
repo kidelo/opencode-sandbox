@@ -1,21 +1,17 @@
 # ==========================================================================
 # Dockerfile.pi-full — thin per-project tail for the pi one-shot door (full).
 #
-# Builds on the precompiled "full pi" base image `ocs-base-pi`
-# (base-pi.Dockerfile, created by `ocs rebuild` before this file is built).
-# That base already carries: the Debian base + the common sandbox-harness apt
-# set + the `dev` user + dirs + the git-hook neutralization + the xdg-open
-# stub + the prebuilt Node.js toolchain + the baked pi-agent managed tree
-# (pi CLI + pi-subagents + pi-lens — so `pi --print --offline` resolves the
-# model with no internet) PLUS the full dev toolchain (shellcheck,
-# CSV/OCR/PDF/graphviz/fonts/…) and the large pip data/office/sci stack.
-# Extra plugins via the per-project `pi-plugins:` key (baked at build time by
-# the block below). `models.json` is per-project, baked from the PI_BASE_URL
-# build arg — see the block below.
-# (shellcheck, CSV/OCR/PDF/graphviz/fonts/…) and the large pip data/office/
-# PDF/OCR/sci stack + any pi-plugins: entries (baked at build time by the
-# block below). (models.json is per-project, baked from the PI_BASE_URL build
-# arg — see the block below.)
+# Builds on the precompiled "full pi" base image `ocs-pi-full`
+# (config/pi.Dockerfile = the neutral `ocs-full` + Node + pi, created by
+# `ocs rebuild` before this file is built). That base already carries: the
+# neutral `ocs-base` harness floor + the full dev toolchain (`ocs-full`:
+# shellcheck, CSV/OCR/PDF/graphviz/fonts/… + the large pip data/office/sci
+# stack) PLUS the prebuilt Node.js toolchain + the baked pi-agent managed
+# tree (pi CLI + pi-subagents + pi-lens — so `pi --print --offline` resolves
+# the model with no internet). It carries NO opencode CLI (ocs-full is
+# engine-neutral). Extra plugins via the per-project `pi-plugins:` key
+# (baked at build time by the block below). `models.json` is per-project,
+# baked from the PI_BASE_URL build arg — see the block below.
 #
 # This profile adds ONLY the PER-PROJECT configuration variables: the squid
 # whitelist/config, host-ports, intranet-endpoints, agent-dns, landlock helper,
@@ -26,11 +22,11 @@
 # entrypoint pi-guards the password block line (it never reads /opencode-
 # password for pi).
 #
-# Layers: python:3.13-slim-bookworm <- ocs-base <- ocs-base-full <- ocs-base-pi
+# Layers: python:3.13-slim-bookworm <- ocs-base <- ocs-full <- ocs-pi-full
 #          <- THIS (tail)
 # ==========================================================================
 
-FROM ocs-base-pi
+FROM ocs-pi-full
 
 # USER_ID/GROUP_ID: the dev user already exists in the base. The base's ARGs
 # don't survive FROM, so re-declare them here to chown models.json below. The
@@ -83,7 +79,7 @@ RUN chmod 0644 /opt/ocs/landlock.py
 # `ocs rebuild`) is baked here: extra plugins must already be in the image —
 # the container has no runtime internet (pi itself runs `--print --offline`).
 # (pi-subagents@0.90.0 is in both pi bases already; pi-lens@4.5.3 is in the
-# bases too. pi-memory is NOT baked — see base-pi-minimal.Dockerfile.)
+# bases too. pi-memory is NOT baked — see pi-minimal.Dockerfile.)
 COPY pi-plugins.txt /tmp/pi-plugins.txt
 RUN set -e ; \
     for p in $(cat /tmp/pi-plugins.txt); do \

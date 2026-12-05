@@ -1,13 +1,15 @@
 # ==========================================================================
 # Dockerfile.minimal — harness-only sandbox image.
 #
-# Builds on the precompiled shared base image `ocs-base` (see base.Dockerfile,
-# created by `ocs rebuild` before this file is built). `ocs-base` already has
-# the Debian base, the common apt set (squid/iptables/gosu/… the sandbox
-# harness), the `dev` user + dirs, the opencode CLI, and the xdg-open stub.
-# This profile adds only what the minimal profile uniquely wants: nothing.
-# The per-project squid / firewall config, the opencode password, and the
-# entrypoint are layered on here (they are project/profile-specific).
+# Builds on the precompiled opencode-minimal base image `ocs-opencode-minimal`
+# (config/opencode-minimal.Dockerfile = the neutral `ocs-base` + the opencode
+# CLI; both created by `ocs rebuild` before this file is built). The chain
+# already carries: the Debian base, the common apt set (squid/iptables/gosu/…
+# the sandbox harness), the `dev` user + dirs, the opencode CLI, and the
+# xdg-open stub. This profile adds only what the minimal profile uniquely
+# wants: nothing. The per-project squid / firewall config, the opencode
+# password, and the entrypoint are layered on here (they are
+# project/profile-specific).
 #
 # What it gives you:
 #   - The opencode-sandbox skeleton (squid egress proxy + iptables firewall
@@ -26,11 +28,12 @@
 # project's config does not set `dockerfile:`, ocs rebuild uses this one).
 # ==========================================================================
 
-# FROM ocs-base — the precompiled shared base (base.Dockerfile) already carries
-# the Debian base, the common apt set (the sandbox harness), the `dev` user +
-# dirs, the opencode CLI, the xdg-open stub, and the ENV/WORKDIR. Nothing below
-# needs to re-declare them.
-FROM ocs-base
+# FROM ocs-opencode-minimal — the precompiled opencode base (ocs-base +
+# opencode CLI; config/opencode-minimal.Dockerfile) already carries the
+# Debian base, the common apt set (the sandbox harness), the `dev` user +
+# dirs, the opencode CLI, the xdg-open stub, and the ENV/WORKDIR. Nothing
+# below needs to re-declare them.
+FROM ocs-opencode-minimal
 
 # Minimal is exactly the harness: the only things this profile adds are the
 # per-project squid / firewall config, the opencode password, and the

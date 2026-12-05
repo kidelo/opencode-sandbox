@@ -6,8 +6,8 @@
 # (`ocs-<SANDBOX_ID>-test`) so it never clobbers the project's working image.
 #
 # Builds on the project's ENGINE base (ARG BASE_IMAGE, passed to `docker
-# build` by `ocs test`): `ocs-base` for opencode projects,
-# `ocs-base-pi-minimal` for pi projects (so the suite detects the baked `pi`
+# build` by `ocs test`): `ocs-opencode-minimal` for opencode projects,
+# `ocs-pi-minimal` for pi projects (so the suite detects the baked `pi`
 # binary — the cases detect the engine via `command -v pi` /
 # `command -v opencode`).
 # The base already has the Debian base, the common apt set (the sandbox
@@ -15,12 +15,12 @@
 # whois) — plus the engine bake: the pi-agent managed tree (pi-lens; pi-memory is intentionally NOT baked —
 # its runtime backend qmd needs GGUF models the offline pi base cannot fetch at
 # runtime) for the pi bases, or the
-# opencode CLI for the `ocs-base` default. This profile adds ONLY what the
+# opencode CLI for the `ocs-opencode-minimal` default. This profile adds ONLY what the
 # network-analysis suite needs beyond that base: the network-analysis
 # toolbox + `jq` + the reserved harness egress args + the listener.
 # ==========================================================================
 
-ARG BASE_IMAGE=ocs-base
+ARG BASE_IMAGE=ocs-opencode-minimal
 FROM ${BASE_IMAGE}
 
 # USER_ID / GROUP_ID: the base image already baked in the dev user with these
@@ -49,8 +49,8 @@ ARG HARNESS_HOST_PORT=8766
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
 # --- profile-specific apt (network analysis + jq) --------------------------
-# Network-analysis toolbox — NOT in the base (no jq in ocs-base/ocs-base-pi-minimal).
-# Already in the engine base (do NOT re-declare): build-essential, curl,
+# Network-analysis toolbox — NOT in the base (no jq in ocs-base/ocs-full or the
+# engine bases). Already in the engine base (do NOT re-declare): build-essential, curl,
 #   ca-certificates, git, xdg-utils, gosu, procps, squid, iptables,
 #   iputils-ping, netcat-openbsd, dnsutils, whois.
 RUN apt-get update \

@@ -19,7 +19,7 @@ REPORT="/tmp/security-report.json"
 rm -f "${REPORT}"
 
 # Engine detection: the pi binary is baked at /opt/ocs/pi-agent/bin/pi (pi
-# projects are built on the ocs-base-pi* bases). The cases run via
+# projects are built on the ocs-pi* bases). The cases run via
 # `docker exec -u dev` — the entrypoint exports PI_CODING_AGENT_DIR only in
 # its own shell, so the image path is the reliable signal, not PATH.
 if [[ -x /opt/ocs/pi-agent/bin/pi ]]; then

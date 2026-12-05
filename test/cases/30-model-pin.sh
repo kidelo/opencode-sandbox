@@ -23,7 +23,7 @@ set -u
 . "$(dirname "$0")/../common.sh"
 
 # The pi binary is on the image at /opt/ocs/pi-agent/bin/pi for pi projects
-# (pi images are built on the ocs-base-pi* bases). NOTE: the cases run via
+# (pi images are built on the ocs-pi* bases). NOTE: the cases run via
 # `docker exec -u dev` — the entrypoint exports PI_CODING_AGENT_DIR only in
 # its own shell, so the image path is the reliable signal, not PATH. The AGENT
 # DIR must be the workspace-seeded /workspace/pi-agent (the single rw dir), NOT

@@ -73,12 +73,12 @@ What it does:
 1. Reads `sandbox-name` from `config/opencode-sandbox-config.yaml` and combines it with a short hash of the project root path to form a `SANDBOX_ID` (e.g. `my-project-a3f92c`).
 2. Creates the per-project tree `<project>/.sandbox/{build,state}/`; generates a random web-server password in `build/opencode-password` **only if one does not exist yet** (a rebuild reuses the existing password — it never rotates, so already-authenticated clients keep working; delete the file to force a new one).
 3. Extracts the config into build artifacts: domain whitelist, host ports, intranet endpoints, env passthrough, volume mounts — and the sandbox network CIDR range.
-4. Ensures the two **precompiled base images** exist on this host (building them once if they're missing or stale): `ocs-base` (the common packages + `dev` user + OpenCode download, from `config/base.Dockerfile`) and — for the `full` profile — `ocs-base-full` (which adds the dev toolchain, from `config/base-full.Dockerfile`).
-5. Builds the Docker image `ocs-<SANDBOX_ID>` by layering the thin per-project tail (squid/firewall config, password, `entrypoint.sh`) on top of the right base, from the profile named by the `dockerfile:` key (`config/Dockerfile.minimal` / `Dockerfile.full`).
+4. Ensures the **precompiled base images** exist on this host (building them once if they're missing or stale): the neutral `ocs-base` (common packages + `dev` user — no engine CLI, from `config/base.Dockerfile`) and the engine floors — `ocs-opencode-minimal` (+ OpenCode CLI, from `config/opencode-minimal.Dockerfile`) / `ocs-opencode-full` (+ toolchain + CLI + LSP plugin, from `config/opencode-full.Dockerfile`) for opencode projects; `ocs-pi-minimal` / `ocs-pi-full` (+ Node + pi, from `config/pi-minimal.Dockerfile` / `config/pi.Dockerfile`) for pi projects.
+5. Builds the Docker image `ocs-<SANDBOX_ID>` by layering the thin per-project tail (squid/firewall config, password, `entrypoint.sh`) on top of the right base, from the profile named by the `dockerfile:` key (`config/Dockerfile.minimal` / `Dockerfile.full` / `Dockerfile.pi-mini` / `Dockerfile.pi-full`).
 
 Because the expensive shared layers live in those once-per-host base images, step 5 is a matter of **seconds** regardless of profile — the first `ocs rebuild` on a host pays for the base(s), everything after is fast.
 
-> **Run this again whenever** `config/opencode-sandbox-config.yaml`, `config/opencode.jsonc`, `config/Dockerfile.<profile>`, `config/base.Dockerfile`, `config/base-full.Dockerfile` or `docker/entrypoint.sh` change. The image is the **only** persistent artifact — there is no long-running sandbox container to keep updated.
+> **Run this again whenever** `config/opencode-sandbox-config.yaml`, `config/opencode.jsonc`, `config/Dockerfile.<profile>`, one of the six base Dockerfiles (`config/base.Dockerfile`, `config/full.Dockerfile`, `config/opencode-*.Dockerfile`, `config/pi*.Dockerfile`) or `docker/entrypoint.sh` change. The image is the **only** persistent artifact — there is no long-running sandbox container to keep updated.
 
 ---
 

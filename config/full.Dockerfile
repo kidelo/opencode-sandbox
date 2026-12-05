@@ -1,38 +1,37 @@
 # ==========================================================================
-# base-full.Dockerfile — precompiled "full" pseudo base (ocs-base-full).
+# full.Dockerfile — precompiled GENERIC "full" base (ocs-full).
 #
 # NOT a selectable profile (name does not match the Dockerfile.* glob).
-# `ocs rebuild` builds it into the local image `ocs-base-full` BEFORE a
-# `full` profile build, so the expensive full toolchain (the dev apt set +
-# the large pip data/office/PDF/OCR/sci stack) is installed ONCE per host and
-# reused by EVERY full-profile project. A `Dockerfile.full` build on top is
-# then just the per-project tail (squid/firewall config, password, entrypoint)
-# — seconds, not minutes.
+# `ocs rebuild` builds it into the local image `ocs-full` BEFORE a
+# `full`-chain or `pi-full` profile build, so the expensive full toolchain
+# (the dev apt set + the large pip data/office/PDF/OCR/sci stack) is
+# installed ONCE per host and reused by EVERY full-profile project.
 #
-# Layers on ocs-base (the common harness: apt base set, dev user + dirs,
-# opencode CLI, xdg-open stub). Together ocs-base + ocs-base-full make the
-# full profile a 2-level precompile:
-#   python:3.13-slim-bookworm  <-  ocs-base   <-  ocs-base-full  <-  Dockerfile.full (per-project tail)
+# DELIBERATELY ENGINE-NEUTRAL: like ocs-base (config/base.Dockerfile) this
+# base carries NO engine CLI (no opencode, no pi) and NO opencode-specific
+# plugin bake. It is the shared "full toolchain" floor that BOTH full
+# chains stand on:
+#   - ocs-opencode-full (config/opencode-full.Dockerfile) = ocs-full + opencode CLI + LSP plugin
+#   - ocs-pi-full       (config/pi.Dockerfile)             = ocs-full + Node + pi
+# Together ocs-base + ocs-full make the full toolchain a 2-level precompile:
+#   python:3.13-slim-bookworm  <-  ocs-base  <-  ocs-full  <-  engine base  <-  Dockerfile.<profile> (tail)
 #
-# Rebuilt automatically when OCS_BASE API changes (bump in bin/ocs-rebuild-container)
-# or the host uid:gid changes (the dev user is baked with them), or when the
-# LSP plugin tarball in the build context changes (the `ocs-base-full-lsp`
-# label + `LSP_SHA256` arg — see AGENTS.md: OpenCode LSP/Plugin).
+# The pyright pip package stays here (engine-neutral): pi-lens auto-detects
+# pyright-langserver in BOTH full chains, and the opencode LSP plugin drives
+# the same server. Only the opencode-specific plugin bake moved out.
+#
+# Rebuilt automatically when OCS_BASE_API changes (bump in
+# bin/ocs-rebuild-container) or the host uid:gid changes (the dev user is
+# baked with them in ocs-base).
 # ==========================================================================
 
 FROM ocs-base
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
-# Build arg for the baked community LSP plugin: the SHA256 of the pinned
-# tarball (set by `ocs rebuild`; "none" = skip the integrity check — see
-# AGENTS.md "OpenCode LSP/Plugin"). Declared with a default so the profile
-# builds cleanly even when the arg is not passed.
-ARG LSP_SHA256="none"
-
 # Already in ocs-base (do NOT re-declare): build-essential, curl,
-# ca-certificates, git, xdg-utils, gosu, procps, squid, iptables, iproute2,
-# iputils-ping, netcat-openbsd, dnsutils, whois.
+# ca-certificates, git, xdg-utils, gosu, procps, squid, tmux, iptables,
+# iproute2, iputils-ping, netcat-openbsd, dnsutils, whois.
 
 # Deliberately NOT installed (see AGENTS.md):
 #   sudo — privilege-escalation; the red-team suite treats "sudo: not found" as the block
@@ -323,26 +322,11 @@ RUN python -m pip install --no-cache-dir --upgrade pip setuptools wheel \
         statsmodels \
         lightgbm \
         \
-        # PYTHON LSP (OpenCode V2 has no LSP runtime; pyright is the reference
-        # language server. The open-source community plugin that reads the V2
-        # `lsp` config block and drives pyright-langserver is baked below. See
-        # AGENTS.md: "OpenCode LSP/Plugin — pyright + community plugin".)
+        # PYTHON LSP reference server — engine-neutral: pi-lens auto-detects
+        # pyright-langserver in BOTH full chains (ocs-pi-full via
+        # config/pi.Dockerfile), and the opencode community LSP plugin (baked
+        # by config/opencode-full.Dockerfile, NOT here) drives the same
+        # server. See AGENTS.md: "OpenCode LSP/Plugin — pyright + community plugin".
         pyright
-        # COMMUNITY LSP PLUGIN (full profile only — baked, pinned, SHA-checked)
-        # Fetched by `ocs rebuild` from the build context at ${OPENCODE_SANDBOX_DIR}/plugin.tar.gz
-        # and unpacked here into /opt/ocs. NOT present in the minimal/test
-        # profiles (they never COPY the tarball, so it stays out of the build
-        # context and out of the image entirely). See AGENTS.md.
-        COPY plugin.tar.gz /opt/ocs/opencode-v2-lsp-support.tar.gz
-        RUN chmod a+r /opt/ocs/opencode-v2-lsp-support.tar.gz \
-            && if [ "${LSP_SHA256}" != "none" ]; then \
-                  printf '%s  %s\n' "${LSP_SHA256}" /opt/ocs/opencode-v2-lsp-support.tar.gz \
-                    | sha256sum -c - ; \
-                else \
-                  echo "WARNING: LSP_SHA256 unset — plugin installed WITHOUT integrity check (see AGENTS.md)"; \
-                fi \
-            && tar -xzf /opt/ocs/opencode-v2-lsp-support.tar.gz -C /opt/ocs \
-            && rm /opt/ocs/opencode-v2-lsp-support.tar.gz \
-            && chmod a+r /opt/ocs/opencode-v2-lsp-support/index.ts \
-            && chmod a+r /opt/ocs/opencode-v2-lsp-support/src/*.ts \
-            && chmod a+r /opt/ocs/opencode-v2-lsp-support/*.ts
+
+WORKDIR ${WORKSPACE_DIR}

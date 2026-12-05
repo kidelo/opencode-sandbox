@@ -24,6 +24,41 @@ GitHub release tags.
 
 ---
 
+## v0.21 — six-image base chain: neutral shared bases + per-engine layers
+
+**Highlights**
+
+- **The base-image chain is restructured into six images**: a **neutral shared base** (`ocs-base` — common apt set, dev user, dirs, locales, git-hooks, xdg-open — deliberately **no engine CLI**) + `ocs-full` (full toolchain + pip + pyright — **no engine CLI, no LSP plugin**), and the per-engine floors `ocs-opencode-minimal` / `ocs-pi-minimal` (opencode CLI vs. Node + pi + extensions + ripgrep/fd-find) and `ocs-opencode-full` / `ocs-pi-full` (full chain + engine bake; the community LSP plugin bake lives only in `ocs-opencode-full`). pi and opencode projects now **share the expensive layers** and never re-build them for each other.
+- **`ocs-pi-full` no longer inherits the opencode CLI** — the old `ocs-base-pi` chain accidentally carried it; the neutral `ocs-full` fixes that. The pi chain has no LSP plugin tarball reuse key anymore (pyright is engine-neutral via `ocs-full`; `ocs-pi-upstream-api == OCS_BASE_API` covers the neutral-chain bump).
+- **Future engines slot in easily**: a new engine = one new `<engine>-minimal.Dockerfile` (`FROM ocs-base` + engine CLI) + a rebuild-dispatch case in `bin/ocs-rebuild-container` — no speculative scaffolding.
+- **Version constants bumped**: `OCS_BASE_API` 15→16, `TEST_API` 15→16 (new label scheme `ocs-base-*` / `ocs-pi-*` / `ocs-opencode-full-lsp`; old `ocs-base-pi-*` / `ocs-base-full-lsp` / `ocs-base-opencode` labels gone) — every cached base re-bakes once on the next `ocs rebuild`.
+- Door-time config derivation (v0.20) unchanged and now verified for **both engines**: `derive_door_config()` + the ro-bind block in `build_run_flags` derive + bind every `opencode-sandbox-config.yaml` parameter (port, agent-dns, cidr, policy knobs, seccomp/landlock/egress-audit/nofile, sensitive-paths, host-ports, intranet-endpoints, pi-plugins, pi-base-url + pi `models.json`) at every `docker start`, opencode and pi alike.
+
+### Breaking changes
+
+- **Base image names changed**: `ocs-base-full` → `ocs-full`, `ocs-base-pi` → `ocs-pi-full`, `ocs-base-pi-minimal` → `ocs-pi-minimal`; new `ocs-opencode-minimal` / `ocs-opencode-full`. The old names are gone from `bin/`, `test/`, `docker/`, docs. Stale caches from the old names are simply re-built (they are not matched by the new label reuse check).
+- **`ocs test` on pi** now builds its test image `FROM ocs-pi-minimal` (the project's engine base) instead of a pi-specific test base.
+
+### Upgrade steps
+
+- `git pull`
+- Rebuild each project once (`ocs rebuild <name>`): all bases re-bake once under the new names/labels (one-time cost per host).
+- Verify: `ocs start`/`ocs run`/`ocs test` green for one opencode and one pi project; `docker images 'ocs-*'` shows the six base images.
+
+### Verification
+
+- `shellcheck ocs bin/* bin/shared docker/entrypoint.sh` → clean; `bash -n` on all changed scripts → OK
+- `ocs test test01` + `ocs test test02` → green
+- Door-time derivation re-verified for both engines (opencode: 7 live ro binds, pi: 8 incl. `models.json`; harness containers: no live binds)
+
+### Release metadata (v0.21)
+
+- **Base:** `5f36201` (v0.20)
+- **Files changed:** `config/base.Dockerfile` (neutral `ocs-base`), `config/full.Dockerfile` (new `ocs-full`), `config/opencode-minimal.Dockerfile` + `config/opencode-full.Dockerfile` (new engine floors), `config/pi-minimal.Dockerfile` + `config/pi.Dockerfile` (renamed pi floors), `config/Dockerfile.{minimal,full,pi-mini,pi-full,test}` (profile tails `FROM` the new bases), `bin/ocs-rebuild-container` (`OCS_BASE_API=16`, `OCS_PI_BASE_DEPS` + `neutral-base-chain`, new label scheme, per-profile dispatch), `bin/ocs-test` (`TEST_API=16`, engine-base dispatch via `OCS_TEST_BASE_IMAGE`), `test/cases/08-agent-redteam.sh` + `test/cases/30-model-pin.sh` (comments), `README.md`, `AGENTS.md`, `RELEASE_NOTES.md` (this section + history table)
+- **Tag (pending):** `RELEASE_V0.21-KIDELO` — tag on the host after the push
+
+---
+
 ## v0.20 — config is the source of truth at door time + bake `fd-find` into the pi bases
 
 **Highlights**
@@ -1309,6 +1344,7 @@ install — the container keeps being the only place OpenCode runs.
 
 | Release | Theme | Tag |
 |---|---|---|
+| **v0.21** | **six-image base chain: neutral shared bases + per-engine layers** — `ocs-base` / `ocs-full` are engine-neutral (no engine CLI); `ocs-opencode-minimal`/`ocs-opencode-full` and `ocs-pi-minimal`/`ocs-pi-full` are the engine floors; pi and opencode share the expensive layers; `ocs-pi-full` no longer inherits the opencode CLI; LSP plugin bake only in `ocs-opencode-full`; `OCS_BASE_API`/`TEST_API` 15→16 + new label scheme (all bases re-bake once) | `RELEASE_V0.21-KIDELO` (pending) |
 | **v0.20** | **config is the source of truth at door time** — `derive_door_config()` re-derives + validates every `opencode-sandbox-config.yaml` parameter on every door and `build_run_flags` binds the fresh artifacts read-only over the image bakes (whitelist/firewall/hardening knobs + pi `models.json`) — a config edit now takes effect on the next door run without `ocs rebuild`; tamper-proof (ro binds over `--read-only` rootfs, 0700 build dir, harness gate `OCS_TEST_CONTAINER=1`); + **`fd-find` baked into `ocs-base-pi-minimal`** (+ the `fd`→`fdfind` symlink, mirroring `ocs-base-full`) — silences pi's `Warning: fd not found. Offline mode enabled, skipping download.` on every door run (pi's tool manager checks `fd`/`rg` on PATH at startup and can never download them offline; `ripgrep` was already baked) + versionless `fd-find` token in `OCS_PI_BASE_DEPS` (pi bases re-bake once) | `RELEASE_V0.20-KIDELO` (pending) |
 | **v0.19** | **`pi-grounded-compaction` removed from both pi bases** — under pi 1.8.0 the extension fails to load (`Cannot find module '@earendil-works/pi-ai/utils/estimate'`, its `pi-ai` peer dep is not resolvable from the extensions' npm scope) and the one-shot door exits 1; the pi bases bake 8 extensions again; `OCS_PI_BASE_DEPS` minus the token (pi bases re-bake once) | `RELEASE_V0.19-KIDELO` (published) |
 | **v0.18** | **OpenCode CLI 2.3.2 → 2.4.4** + **pi stack 1.4.0 → 1.8.0** (`pi-subagents` 0.90.0, `pi-lens` 4.5.3, `context-mode` 2.2.7 **now pinned**, `pi-better-edit` 2.22.0, `rpiv-todo`/`rpiv-ask-user-question` 2.16.0, `pi-goal-x` 0.35.6) + **`@hicaru/pi-rlm` → `pi-grounded-compaction` 0.3.8** (context compaction, not the diff-recursion RLM) + `OCS_BASE_API` 14→15 + `TEST_API` 14→15 + `OCS_PI_BASE_DEPS` full-stack bump + `lifelines` label-marker → `pi-subagents-run-split` | `RELEASE_V0.18-KIDELO` (published; the `pi-grounded-compaction` bake failed to load under pi 1.8.0 — removed in v0.19) |

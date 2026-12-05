@@ -1,15 +1,16 @@
 # ==========================================================================
 # Dockerfile.pi-mini — thin per-project tail for the pi one-shot door.
 #
-# Builds on the precompiled "lean pi" base image `ocs-base-pi-minimal`
-# (base-pi-minimal.Dockerfile, created by `ocs rebuild` before this file is
-# built). That base already carries: the Debian base + the common sandbox-
-# harness apt set (squid/iptables/gosu/…) + the `dev` user + dirs + the git-
-# hook neutralization + the xdg-open stub + the prebuilt Node.js toolchain +
-# the baked pi-agent managed tree (pi CLI + pi-subagents + pi-lens; pi-memory is
-# intentionally NOT baked — its runtime backend qmd needs GGUF models the offline pi base
-# cannot fetch at runtime) (so `pi --print --offline` resolves the model with
-# no internet).
+# Builds on the precompiled "lean pi" base image `ocs-pi-minimal`
+# (config/pi-minimal.Dockerfile = the neutral `ocs-base` + Node + pi,
+# created by `ocs rebuild` before this file is built). That base already
+# carries: the Debian base + the common sandbox-harness apt set (squid/
+# iptables/gosu/…) + the `dev` user + dirs + the git-hook neutralization +
+# the xdg-open stub (inherited from the neutral `ocs-base`) + the prebuilt
+# Node.js toolchain + the baked pi-agent managed tree (pi CLI + pi-subagents
+# + pi-lens; pi-memory is intentionally NOT baked — its runtime backend qmd
+# needs GGUF models the offline pi base cannot fetch at runtime) (so `pi
+# --print --offline` resolves the model with no internet).
 #
 # This profile adds ONLY the PER-PROJECT configuration variables: the squid
 # whitelist/config, host-ports, intranet-endpoints, agent-dns, landlock helper,
@@ -20,15 +21,15 @@
 # entrypoint pi-guards the password block line (it never reads /opencode-
 # password for pi).
 #
-# Layers: python:3.13-slim-bookworm <- ocs-base-pi-minimal <- THIS (tail)
+# Layers: python:3.13-slim-bookworm <- ocs-base <- ocs-pi-minimal <- THIS (tail)
 # ==========================================================================
 
-# FROM ocs-base-pi-minimal — the precompiled lean pi base already carries the
+# FROM ocs-pi-minimal — the precompiled lean pi base already carries the
 # Debian base, the common apt set (the sandbox harness), the prebuilt Node.js
 # + npm toolchain, the baked pi-agent managed tree, the `dev` user + dirs, and
 # the git-hook neutralization + xdg-open stub (plus any pi-plugins: entries,
 # baked at build time by the block below). Nothing else is re-declared here.
-FROM ocs-base-pi-minimal
+FROM ocs-pi-minimal
 
 # USER_ID/GROUP_ID: the dev user already exists in the base; the base ARGs
 # do not survive FROM, so re-declare them here to `chown` models.json below.
