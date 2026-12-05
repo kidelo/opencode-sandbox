@@ -6,7 +6,10 @@ The **living** release document for the `opencode-sandbox` fork.
 release (see AGENTS.md → "Release notes"). When publishing on GitHub: paste
 the newest section into the release body and tag `RELEASE_v<X.Y>-KIDELO`.
 
-Last published GitHub releases: `RELEASE_V0.19-KIDELO` (2026-12-04),
+Last published GitHub releases: `RELEASE_V0.22-KIDELO` (2026-12-05),
+`RELEASE_V0.21-KIDELO` (2026-12-05),
+`RELEASE_V0.20-KIDELO` (2026-12-05),
+`RELEASE_V0.19-KIDELO` (2026-12-04),
 `RELEASE_V0.18-KIDELO` (2026-12-04),
 `RELEASE_V0.17-KIDELO` (2026-11-30),
 `RELEASE_V0.16-KIDELO` (2026-11-30),
@@ -60,7 +63,7 @@ GitHub release tags.
 
 - **Base:** `86e3142` (v0.21)
 - **Files changed:** 8 new Dockerfiles (`config/codex-minimal.Dockerfile`, `config/codex.Dockerfile`, `config/claude-minimal.Dockerfile`, `config/claude.Dockerfile`, `config/Dockerfile.codex-mini`, `config/Dockerfile.codex-full`, `config/Dockerfile.claude-mini`, `config/Dockerfile.claude-full`), `bin/shared` (`project_engine()` extended, `build_codex_config_toml*()`, `derive_door_config()` codex/claude artifacts, ro-bind gates in `build_run_flags`), `bin/ocs-run` (codex/claude `OPCODE_CMD` branches), `bin/ocs-rebuild-container` (engine staging/validation, `OCS_CODEX_BASE_DEPS`/`OCS_CLAUDE_BASE_DEPS`, profile dispatch, `--build-arg CODEX_BASE_URL`), `bin/ocs-test` (`TEST_API=18`, engine base dispatch), `bin/ocs-interactive` (engine/TUI dispatch), `bin/ocs-init` (engine key injection + firewall allow), `config/Dockerfile.test` (unconditional codex/claude COPYs + chowns), `docker/entrypoint.sh` (codex `$CODEX_HOME` seeding + claude env/PATH block), `bin/ocs-start-container`/`bin/ocs-web`/`bin/ocs-web-auth`/`bin/ocs-terminal` + the plan door (codex/claude guards), `config/opencode-sandbox-config.yaml` (`codex-base-url:`/`claude-base-url:` keys), `test/cases/08-agent-redteam.sh` + `test/cases/30-model-pin.sh` (codex/claude branches), `README.md`, `AGENTS.md`, `config/ARCHITECTURE.md`, `RELEASE_NOTES.md` (this section + header + history table)
-- **Tag (pending):** `RELEASE_V0.22-KIDELO` — tag on the host after the push
+- **Tag (published):** `RELEASE_V0.22-KIDELO` (2026-12-05)
 
 ---
 
@@ -95,7 +98,7 @@ GitHub release tags.
 
 - **Base:** `5f36201` (v0.20)
 - **Files changed:** `config/base.Dockerfile` (neutral `ocs-base`), `config/full.Dockerfile` (new `ocs-full`), `config/opencode-minimal.Dockerfile` + `config/opencode-full.Dockerfile` (new engine floors), `config/pi-minimal.Dockerfile` + `config/pi.Dockerfile` (renamed pi floors), `config/Dockerfile.{minimal,full,pi-mini,pi-full,test}` (profile tails `FROM` the new bases), `bin/ocs-rebuild-container` (`OCS_BASE_API=16`, `OCS_PI_BASE_DEPS` + `neutral-base-chain`, new label scheme, per-profile dispatch), `bin/ocs-test` (`TEST_API=16`, engine-base dispatch via `OCS_TEST_BASE_IMAGE`), `test/cases/08-agent-redteam.sh` + `test/cases/30-model-pin.sh` (comments), `README.md`, `AGENTS.md`, `RELEASE_NOTES.md` (this section + history table)
-- **Tag (pending):** `RELEASE_V0.21-KIDELO` — tag on the host after the push
+- **Tag (published):** `RELEASE_V0.21-KIDELO` (2026-12-05)
 
 ---
 
@@ -130,7 +133,7 @@ None for existing configs. Behavioural change: config edits to `opencode-sandbox
 
 - **Base:** `c33d0cf` (v0.19)
 - **Files changed:** `bin/shared` (`derive_door_config` + `commit_door_staging` + the live ro-bind block in `build_run_flags` + the `USER_ID`/`GROUP_ID` fallback in `build_pi_models_json`), `bin/ocs-test` (`OCS_TEST_CONTAINER=1` harness gate), `bin/ocs-rebuild-container` (`OCS_PI_BASE_DEPS` + `fd-find` token), `config/base-pi-minimal.Dockerfile` (`fd-find` + `fd` symlink), `config/ARCHITECTURE.md` (pi catalog now door-time derived), `README.md`, `AGENTS.md`, `RELEASE_NOTES.md` (this section + header + history table)
-- **Tag (pending):** `RELEASE_V0.20-KIDELO` — tag on the host after the push (not yet published)
+- **Tag (published):** `RELEASE_V0.20-KIDELO` (2026-12-05)
 
 ---
 
@@ -1384,9 +1387,9 @@ install — the container keeps being the only place OpenCode runs.
 
 | Release | Theme | Tag |
 |---|---|---|
-| **v0.22** | **two more engines: Codex + Claude Code** — `dockerfile: codex-mini`/`codex-full` (Node 24.22.3 + `@openai/codex@0.174.0`, door-time-derived `config.toml` with the `ollama-local` provider, `wire_api = "responses"`; `TMPDIR` outside `/tmp`) and `dockerfile: claude-mini`/`claude-full` (Node 24.22.3 + `@anthropic-ai/claude-code@2.1.337` via the manual-install recipe; env-var driven — `ANTHROPIC_BASE_URL` = the bare origin, **no `/v1`**); new `codex-base-url:`/`claude-base-url:` keys; 4 new base images + 4 new profile tails; cases 08/30 cover both engines; `OCS_BASE_API` 16→17, `TEST_API` 17→18; `ocs web`/`start`/`terminal`/`plan` guards for codex/claude | `RELEASE_V0.22-KIDELO` (pending) |
-| **v0.21** | **six-image base chain: neutral shared bases + per-engine layers** — `ocs-base` / `ocs-full` are engine-neutral (no engine CLI); `ocs-opencode-minimal`/`ocs-opencode-full` and `ocs-pi-minimal`/`ocs-pi-full` are the engine floors; pi and opencode share the expensive layers; `ocs-pi-full` no longer inherits the opencode CLI; LSP plugin bake only in `ocs-opencode-full`; `OCS_BASE_API`/`TEST_API` 15→16 + new label scheme (all bases re-bake once) | `RELEASE_V0.21-KIDELO` (pending) |
-| **v0.20** | **config is the source of truth at door time** — `derive_door_config()` re-derives + validates every `opencode-sandbox-config.yaml` parameter on every door and `build_run_flags` binds the fresh artifacts read-only over the image bakes (whitelist/firewall/hardening knobs + pi `models.json`) — a config edit now takes effect on the next door run without `ocs rebuild`; tamper-proof (ro binds over `--read-only` rootfs, 0700 build dir, harness gate `OCS_TEST_CONTAINER=1`); + **`fd-find` baked into `ocs-base-pi-minimal`** (+ the `fd`→`fdfind` symlink, mirroring `ocs-base-full`) — silences pi's `Warning: fd not found. Offline mode enabled, skipping download.` on every door run (pi's tool manager checks `fd`/`rg` on PATH at startup and can never download them offline; `ripgrep` was already baked) + versionless `fd-find` token in `OCS_PI_BASE_DEPS` (pi bases re-bake once) | `RELEASE_V0.20-KIDELO` (pending) |
+| **v0.22** | **two more engines: Codex + Claude Code** — `dockerfile: codex-mini`/`codex-full` (Node 24.22.3 + `@openai/codex@0.174.0`, door-time-derived `config.toml` with the `ollama-local` provider, `wire_api = "responses"`; `TMPDIR` outside `/tmp`) and `dockerfile: claude-mini`/`claude-full` (Node 24.22.3 + `@anthropic-ai/claude-code@2.1.337` via the manual-install recipe; env-var driven — `ANTHROPIC_BASE_URL` = the bare origin, **no `/v1`**); new `codex-base-url:`/`claude-base-url:` keys; 4 new base images + 4 new profile tails; cases 08/30 cover both engines; `OCS_BASE_API` 16→17, `TEST_API` 17→18; `ocs web`/`start`/`terminal`/`plan` guards for codex/claude | `RELEASE_V0.22-KIDELO` (published) |
+| **v0.21** | **six-image base chain: neutral shared bases + per-engine layers** — `ocs-base` / `ocs-full` are engine-neutral (no engine CLI); `ocs-opencode-minimal`/`ocs-opencode-full` and `ocs-pi-minimal`/`ocs-pi-full` are the engine floors; pi and opencode share the expensive layers; `ocs-pi-full` no longer inherits the opencode CLI; LSP plugin bake only in `ocs-opencode-full`; `OCS_BASE_API`/`TEST_API` 15→16 + new label scheme (all bases re-bake once) | `RELEASE_V0.21-KIDELO` (published) |
+| **v0.20** | **config is the source of truth at door time** — `derive_door_config()` re-derives + validates every `opencode-sandbox-config.yaml` parameter on every door and `build_run_flags` binds the fresh artifacts read-only over the image bakes (whitelist/firewall/hardening knobs + pi `models.json`) — a config edit now takes effect on the next door run without `ocs rebuild`; tamper-proof (ro binds over `--read-only` rootfs, 0700 build dir, harness gate `OCS_TEST_CONTAINER=1`); + **`fd-find` baked into `ocs-base-pi-minimal`** (+ the `fd`→`fdfind` symlink, mirroring `ocs-base-full`) — silences pi's `Warning: fd not found. Offline mode enabled, skipping download.` on every door run (pi's tool manager checks `fd`/`rg` on PATH at startup and can never download them offline; `ripgrep` was already baked) + versionless `fd-find` token in `OCS_PI_BASE_DEPS` (pi bases re-bake once) | `RELEASE_V0.20-KIDELO` (published) |
 | **v0.19** | **`pi-grounded-compaction` removed from both pi bases** — under pi 1.8.0 the extension fails to load (`Cannot find module '@earendil-works/pi-ai/utils/estimate'`, its `pi-ai` peer dep is not resolvable from the extensions' npm scope) and the one-shot door exits 1; the pi bases bake 8 extensions again; `OCS_PI_BASE_DEPS` minus the token (pi bases re-bake once) | `RELEASE_V0.19-KIDELO` (published) |
 | **v0.18** | **OpenCode CLI 2.3.2 → 2.4.4** + **pi stack 1.4.0 → 1.8.0** (`pi-subagents` 0.90.0, `pi-lens` 4.5.3, `context-mode` 2.2.7 **now pinned**, `pi-better-edit` 2.22.0, `rpiv-todo`/`rpiv-ask-user-question` 2.16.0, `pi-goal-x` 0.35.6) + **`@hicaru/pi-rlm` → `pi-grounded-compaction` 0.3.8** (context compaction, not the diff-recursion RLM) + `OCS_BASE_API` 14→15 + `TEST_API` 14→15 + `OCS_PI_BASE_DEPS` full-stack bump + `lifelines` label-marker → `pi-subagents-run-split` | `RELEASE_V0.18-KIDELO` (published; the `pi-grounded-compaction` bake failed to load under pi 1.8.0 — removed in v0.19) |
 | **v0.17** | fix `full` image `lifelines` package name (`python-livelines` → `lifelines`) + `OCS_BASE_API` 13→14 staleness guard | `RELEASE_V0.17-KIDELO` (published) |
