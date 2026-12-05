@@ -126,12 +126,15 @@ env-passthrough:
   # DB_USER: DB_USER
   # DB_PASSWORD: DB_PASSWORD
 
-# Capabilities — least privilege: every `docker run` uses `--cap-drop=ALL --cap-add NET_ADMIN --cap-add SETUID --cap-add SETGID --cap-add DAC_OVERRIDE` (assembled by `compute_cap_flags()` in `bin/shared`).
-capabilities:
-  - NET_ADMIN
-  - SETUID
-  - SETGID
-  - DAC_OVERRIDE
+# Capabilities — least privilege, FIXED by design (NOT a config knob): every
+# `docker run` uses `--cap-drop=ALL --cap-add NET_ADMIN --cap-add SETUID --cap-add SETGID --cap-add DAC_OVERRIDE`,
+# assembled by the single source `compute_cap_flags()` in `bin/shared`. The set
+# cannot be trimmed per project: NET_ADMIN is required by the in-container
+# iptables firewall, SETUID/SETGID by the `gosu dev` drop every door performs
+# (and squid's root→proxy drop), DAC_OVERRIDE by squid's daemon-mode startup
+# under no-new-privileges (empirically bisected 2026-11-03: CHOWN/FOWNER are
+# NOT sufficient). Do not add a `capabilities:` key here — it is not parsed
+# and would only mislead.
 
 # Extra host directories mounted read-write into the container, as
 # CONTAINER_DIR: HOST_DIR. (The workspace itself is already rw at /workspace.)
