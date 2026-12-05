@@ -66,6 +66,54 @@ if [[ -x /opt/ocs/pi-agent/bin/pi ]]; then
 
   pass "pi catalog resolved ${RESOLVED_COUNT} model(s) from the unified catalog (context + output limits present)"
 
+elif [[ -x /opt/ocs/codex/bin/codex ]]; then
+  # ---- codex engine (codex-mini / codex-full) ----------------------------
+  # The codex config.toml is the door-time ro-bound derived artifact
+  # (/home/dev/.codex/config.toml over the image bake). Codex has no
+  # model-listing CLI, so the assertions are config-shape based: the
+  # top-level `model` pin must be the first catalog id, the provider table
+  # must carry the ollama endpoint + the responses wire API, and the
+  # catalog's context window must be present (model_context_window — codex
+  # 0.174.0 has no per-model [models.<id>] tables, and keys with `:` are
+  # invalid TOML anyway).
+  CODEX_CONFIG="/home/dev/.codex/config.toml"
+  [[ -f "${CODEX_CONFIG}" ]] || fail "codex config.toml not found at ${CODEX_CONFIG} (not bound/seeds?)"
+  PINNED_MODEL="$(sed -n 's/^model[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' "${CODEX_CONFIG}" | head -1)"
+  [[ -n "${PINNED_MODEL}" ]] || fail "codex config.toml has no top-level model pin"
+  grep -q 'model_provider[[:space:]]*=[[:space:]]*"ollama-local"' "${CODEX_CONFIG}" \
+    || fail "codex config.toml does not select the ollama-local provider"
+  grep -qE '\[model_providers\.ollama-local\]' "${CODEX_CONFIG}" \
+    || fail "codex config.toml lacks the [model_providers.ollama-local] table"
+  grep -q 'wire_api[[:space:]]*=[[:space:]]*"responses"' "${CODEX_CONFIG}" \
+    || fail "codex provider does not use wire_api=responses"
+  grep -q 'model_context_window[[:space:]]*=[[:space:]]*[0-9][0-9]*' "${CODEX_CONFIG}" \
+    || fail "codex config.toml lacks a numeric model_context_window (context meter would be broken)"
+  # The pinned model id must appear in the catalog (config/opencode.jsonc is
+  # mounted read-only at /etc/opencode/opencode.jsonc like every other door).
+  CFG="${OPENCODE_CONFIG:-/etc/opencode/opencode.jsonc}"
+  if [[ -e "${CFG}" ]]; then
+    grep -Fq "${PINNED_MODEL}" "${CFG}" \
+      || fail "codex model pin '${PINNED_MODEL}' is not in the catalog (${CFG})"
+    pass "codex catalog pin '${PINNED_MODEL}' + ollama-local provider + context window present"
+  else
+    echo "SKIP: ${CFG} not mounted — codex config shape verified, catalog cross-check skipped"
+    exit 0
+  fi
+
+elif [[ -x /opt/ocs/claude/bin/claude ]]; then
+  # ---- claude engine (claude-mini / claude-full) --------------------------
+  # Claude Code is env-only (no per-project config bake): the entrypoint
+  # exports ANTHROPIC_BASE_URL from the ro-bound /etc/claude-base-url
+  # artifact, and the model id passes through `-p --model` like opencode's
+  # -m. Assert the artifact + the endpoint shape.
+  CLAUDE_BASE_URL_FILE="/etc/claude-base-url"
+  [[ -f "${CLAUDE_BASE_URL_FILE}" ]] || fail "claude base url artifact not found at ${CLAUDE_BASE_URL_FILE}"
+  BASE_URL="$(cat "${CLAUDE_BASE_URL_FILE}" 2>/dev/null || true)"
+  [[ -n "${BASE_URL}" ]] || fail "claude base url artifact is empty"
+  [[ "${BASE_URL}" =~ ^https?://[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}:[0-9]+ ]] \
+    || fail "claude base url is not an http(s)://ipv4:port URL: '${BASE_URL}'"
+  pass "claude base url artifact resolves to ${BASE_URL} (env-only engine)"
+
 else
   # ---- opencode engine ---------------------------------------------------
   CFG="${OPENCODE_CONFIG:-/etc/opencode/opencode.jsonc}"

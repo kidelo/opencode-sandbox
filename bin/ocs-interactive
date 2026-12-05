@@ -3,10 +3,14 @@ set -euo pipefail
 
 # ocs-interactive — start a one-shot container and drop into the interactive
 # terminal as the 'dev' user: the project's engine — the opencode TUI for
-# opencode projects, or the pi session (bare `pi`, model pinned via the baked
-# models.json) for pi-mini/pi-full projects. Squid + firewall are applied
-# first by the entrypoint, so the session is sandboxed exactly like the web
-# one. Ctrl+D (or /exit) ends the session; the container is removed.
+# opencode projects, the pi session (bare `pi`, model pinned via the baked
+# models.json) for pi-mini/pi-full projects, the codex session (bare `codex`,
+# model/provider via the derived config.toml) for codex-mini/codex-full
+# projects, or the claude session (bare `claude`, model endpoint via the
+# ANTHROPIC_* env exports) for claude-mini/claude-full projects. Squid +
+# firewall are applied first by the entrypoint, so the session is sandboxed
+# exactly like the web one. Ctrl+D (or /exit) ends the session; the container
+# is removed.
 #
 # The last session is preserved (it lives in the persistent opencode state
 # tree, mounted at /home/dev/.local/share/opencode), so an aborted TUI can be
@@ -41,8 +45,9 @@ usage() {
 usage: ocs tui [name] [resume-flags] [mode]
 
 Runs the project's interactive terminal (sandboxed): the opencode TUI for
-opencode projects, or the pi session (pi-mini/pi-full) — pi has no -c/-s
-resume, so resume flags are rejected on pi projects.
+opencode projects, or the pi/codex/claude session for those engines
+(pi-mini/pi-full, codex-mini/codex-full, claude-mini/claude-full) — those
+engines have no -c/-s resume, so resume flags are rejected on them.
 
 Resume options (passed to 'opencode', start modes only):
   -c, --continue        continue the last session (e.g. after an abort)
@@ -114,23 +119,27 @@ done
 
 # Engine of this project — single source: the `dockerfile:` config key
 # (project_engine() in bin/shared). Docker labels do not survive `FROM`, so
-# the working images carry none.
-PI_IMAGE=""
-if [[ "$(project_engine)" == "pi" ]]; then
-  PI_IMAGE="1"
-fi
+# the working images carry none. ENGI="1" for every non-opencode engine
+# (pi/codex/claude): they share the no-resume + pinned-model door shape, but
+# each has its own interactive command below.
+PROJECT_ENGINE="$(project_engine)"
+ENGI=""; [[ "${PROJECT_ENGINE}" != "opencode" ]] && ENGI="1"
 
 # Per-project overrides from policy.txt (written by ocs-rebuild-container).
 # MODEL:  opencode: the project's `model:` key when set; otherwise the shared
 #         OPENCODE_MODEL constant in bin/shared (kept as the fallback). pi:
 #         the `model:` key is opencode-only — the pin is the model id baked
 #         into the image's models.json (see README "Engine: pi-mini / pi-full").
+#         codex: the pin is the first catalog id in the derived config.toml
+#         (see README "Engine: codex-mini / codex-full"). claude: the pin is
+#         the `model:` key, falling back to the shared constant (claude's
+#         --model passes the id through to the endpoint).
 # NOTE (opencode): in OpenCode 2 the full TUI takes no --model flag — this
 # value is for the banner and must match the `model` pin in the mounted
 # config/opencode.jsonc (AGENTS.md keeps them in sync).
 # TIMEOUT: wall-clock seconds; 0/empty => no limit.
 POLICY_MODEL="$(read_policy model 2>/dev/null || true)"
-if [[ -n "${PI_IMAGE:-}" ]]; then
+if [[ -n "${ENGI:-}" ]]; then
   MODEL="${OPENCODE_MODEL}"
 else
   MODEL="${POLICY_MODEL:-${OPENCODE_MODEL}}"
@@ -138,11 +147,12 @@ fi
 POLICY_TIMEOUT="$(read_policy timeout 2>/dev/null || true)"
 [[ "${POLICY_TIMEOUT}" =~ ^[0-9]+$ ]] || POLICY_TIMEOUT=0
 
-# The pi engine has no -c/-s session resume — a pi session is a fresh process,
-# so reject resume flags on pi projects up front (usage error, like the other
-# flag conflicts).
-if [[ -n "${PI_IMAGE:-}" && ( ${TUI_CONT} -eq 1 || -n "${TUI_SES:-}" ) ]]; then
-  echo "ocs tui: the pi engine has no -c/-s resume — start a fresh session instead." >&2
+# The pi/codex/claude engines have no -c/-s session resume — their interactive
+# sessions are fresh processes (codex's `resume`/`--last` subcommands are a
+# different surface), so reject resume flags on those projects up front (usage
+# error, like the other flag conflicts).
+if [[ -n "${ENGI:-}" && ( ${TUI_CONT} -eq 1 || -n "${TUI_SES:-}" ) ]]; then
+  echo "ocs tui: the ${PROJECT_ENGINE} engine has no -c/-s resume — start a fresh session instead." >&2
   usage >&2
   exit 2
 fi
@@ -160,12 +170,33 @@ fi
 # outlive the TUI and the one-shot container.
 # The resume flags are appended as separate tokens, the session id shell-quoted
 # so it survives the entrypoint's eval (same printf-%q discipline as ocs-run).
-if [[ -n "${PI_IMAGE:-}" ]]; then
-  # pi engine (pi-mini/pi-full): the pi interactive session — the engine's
-  # equivalent of the opencode TUI. The model is pinned via the baked
-  # models.json; pi runs with --provider ollama + the pinned id (no free
-  # catalog; --offline so no startup network operations).
-  OC_TUI="pi --provider ollama --model '${MODEL}' --offline"
+if [[ -n "${ENGI:-}" ]]; then
+  # Non-opencode engines (pi/codex/claude): the engine's interactive session —
+  # the equivalent of the opencode TUI.
+  case "${PROJECT_ENGINE}" in
+    pi)
+      # The model is pinned via the baked models.json; pi runs with
+      # --provider ollama + the pinned id (no free catalog; --offline so no
+      # startup network operations).
+      OC_TUI="pi --provider ollama --model '${MODEL}' --offline"
+      ;;
+    codex)
+      # The model + provider come from the derived config.toml (the image bake
+      # / door-time ro-bind); bare `codex` is the interactive TUI. The
+      # --dangerously-bypass-approvals-and-sandbox flag mirrors the one-shot
+      # door — the container's firewall + caps bound the blast radius (AGENTS.md
+      # "least privilege"), and no approval prompts fit a one-shot sandbox
+      # anyway. TMPDIR keeps codex's PATH helper binaries out of /tmp (it
+      # refuses those — see the ocs-run codex door comment).
+      OC_TUI="env TMPDIR=/home/dev/.codex-tmp codex --dangerously-bypass-approvals-and-sandbox"
+      ;;
+    claude)
+      # The model endpoint comes from the entrypoint's ANTHROPIC_* exports
+      # (env-only engine); bare `claude` is the interactive TUI.
+      # --dangerously-skip-permissions mirrors the one-shot door.
+      OC_TUI="claude --dangerously-skip-permissions"
+      ;;
+  esac
 else
   OC_TUI="opencode --standalone"
   [[ ${TUI_CONT} -eq 1 ]] && OC_TUI="${OC_TUI} --continue"
@@ -401,8 +432,14 @@ if [[ "${MODE}" == "detach" ]]; then
   else
     echo "Starting detached TUI session (long-lived container ${DETACH_NAME}) ..."
     echo "   type:      detached TUI in tmux — leave with Ctrl-B D, the agent keeps working"
-    if [[ -n "${PI_IMAGE:-}" ]]; then
-      echo "   model:     ${MODEL} (pinned via the baked models.json — the pi engine)"
+    if [[ -n "${ENGI:-}" ]]; then
+      if [[ "${PROJECT_ENGINE}" == "pi" ]]; then
+        echo "   model:     ${MODEL} (pinned via the baked models.json — the pi engine)"
+      elif [[ "${PROJECT_ENGINE}" == "codex" ]]; then
+        echo "   model:     ${MODEL} (pinned via the derived config.toml — the codex engine)"
+      else
+        echo "   model:     ${MODEL} (pinned via ANTHROPIC_* env — the claude engine)"
+      fi
     else
       echo "   model:     ${MODEL} (pinned in config/opencode.jsonc — the V2 TUI has no --model flag)"
     fi
@@ -436,7 +473,7 @@ fi
 OPCODE_CMD="${OC_TUI}"
 
 if ! tty -s 2>/dev/null; then
-  echo "ocs-interactive needs a TTY (it starts the interactive terminal — the opencode TUI, or the pi session for pi projects)." >&2
+  echo "ocs-interactive needs a TTY (it starts the interactive terminal — the opencode TUI, or the pi/codex/claude session for those engines)." >&2
   echo "Attach to a running web session with: ${SANDBOX_HOME}/bin/ocs-terminal" >&2
   exit 1
 fi
@@ -446,11 +483,27 @@ build_run_flags
 # Distinct name so a concurrent ocs-start-container (web) can keep running.
 NAME="${CONTAINER_NAME}-tui-$$"
 
-if [[ -n "${PI_IMAGE:-}" ]]; then
-  echo "Starting interactive pi session ..."
-  echo "   container: ${NAME}"
-  echo "   type:      interactive pi session (the pi engine; no web server)"
-  echo "   model:     ${MODEL} (pinned via the baked models.json)"
+if [[ -n "${ENGI:-}" ]]; then
+  case "${PROJECT_ENGINE}" in
+    pi)
+      echo "Starting interactive pi session ..."
+      echo "   container: ${NAME}"
+      echo "   type:      interactive pi session (the pi engine; no web server)"
+      echo "   model:     ${MODEL} (pinned via the baked models.json)"
+      ;;
+    codex)
+      echo "Starting interactive codex session ..."
+      echo "   container: ${NAME}"
+      echo "   type:      interactive codex session (the codex engine; no web server)"
+      echo "   model:     ${MODEL} (pinned via the derived config.toml)"
+      ;;
+    *)
+      echo "Starting interactive claude session ..."
+      echo "   container: ${NAME}"
+      echo "   type:      interactive claude session (the claude engine; no web server)"
+      echo "   model:     ${MODEL} (pinned via ANTHROPIC_* env)"
+      ;;
+  esac
 else
   echo "Starting interactive opencode session ..."
   echo "   container: ${NAME}"

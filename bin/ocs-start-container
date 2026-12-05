@@ -9,12 +9,24 @@ source "${SCRIPT_DIR}/shared"
 use_sandbox_root
 print_sandbox_dir
 
-# pi guard: `ocs start` launches the opencode web server, which pi has no
-# server for. Reject up front (usage error, before the pre-start hook) with a
-# clear message — no container is started.
-if [[ "$(project_engine)" == "pi" ]]; then
+# pi/codex/claude guard: `ocs start` launches the opencode web server, which
+# pi/codex/claude have no server for (only opencode ships `opencode serve`;
+# pi/codex/claude are CLI-only). Reject up front (usage error, before the
+# pre-start hook) with a clear message — no container is started.
+_engine="$(project_engine)"
+if [[ "${_engine}" == "pi" ]]; then
   echo "ocs start: not supported on pi projects (pi-mini/pi-full)." >&2
   echo "ocs start: pi projects run the pi engine directly — use 'ocs run' for a pi one-shot." >&2
+  exit 1
+fi
+if [[ "${_engine}" == "codex" ]]; then
+  echo "ocs start: not supported on codex projects (codex-mini/codex-full)." >&2
+  echo "ocs start: codex projects run the codex engine directly — use 'ocs run' for a codex one-shot." >&2
+  exit 1
+fi
+if [[ "${_engine}" == "claude" ]]; then
+  echo "ocs start: not supported on claude projects (claude-mini/claude-full)." >&2
+  echo "ocs start: claude projects run the claude engine directly — use 'ocs run' for a claude one-shot." >&2
   exit 1
 fi
 

@@ -112,16 +112,27 @@ EP_IP="${SUBNET_BASE%.0}.254"
 # v16 follows the neutral-base restructure: the engine bases are now
 # ocs-opencode-minimal / ocs-pi-minimal (both FROM the neutral ocs-base), so
 # every cached -test image must be rebuilt against the new chain.
-TEST_API="16"
+# v17 adds the codex + claude engines: their test images build on
+# ocs-codex-minimal / ocs-claude-minimal (Dockerfile.test is FROM
+# ${BASE_IMAGE}, and the codex test image COPYs the derived codex-config.toml
+# like the codex tails do) — bump so a cached -test image built on the old
+# engine chain is never silently reused.
+# v18: the codex-config.toml COPY is now always chowned/chmodded (the
+# CODEX_BASE_URL-gated chown left non-codex test images with a root-owned
+# 0600 stub the dev uid could not read — the entrypoint's codex block then
+# failed at `cp` for EVERY project whose test image carried the stub).
+TEST_API="18"
 
 # The test image is FROM the project's own engine base (the rebuild script's
-# OCS_TEST_BASE_IMAGE dispatch): pi projects test on ocs-pi-minimal,
+# OCS_TEST_BASE_IMAGE dispatch): pi projects test on ocs-pi-minimal, codex
+# projects on ocs-codex-minimal, claude projects on ocs-claude-minimal,
 # opencode projects on ocs-opencode-minimal.
-if [[ "$(project_engine)" == "pi" ]]; then
-  OCS_TEST_BASE_IMAGE="ocs-pi-minimal"
-else
-  OCS_TEST_BASE_IMAGE="ocs-opencode-minimal"
-fi
+case "$(project_engine)" in
+  pi)      OCS_TEST_BASE_IMAGE="ocs-pi-minimal" ;;
+  codex)   OCS_TEST_BASE_IMAGE="ocs-codex-minimal" ;;
+  claude)  OCS_TEST_BASE_IMAGE="ocs-claude-minimal" ;;
+  *)       OCS_TEST_BASE_IMAGE="ocs-opencode-minimal" ;;
+esac
 HARNESS_ARGS="--build-arg HARNESS_EP_IP=${EP_IP} --build-arg HARNESS_EP_PORT=${HARNESS_EP_PORT} --build-arg HARNESS_HOST_PORT=${HARNESS_HOST_PORT} --label ocs-harness-ep=${EP_IP} --label ocs-test-api=${TEST_API} --label ocs-base-image=${OCS_TEST_BASE_IMAGE} --build-arg BASE_IMAGE=${OCS_TEST_BASE_IMAGE}"
 
 # Rebuild only when the cached image is missing or was built before the

@@ -19,11 +19,16 @@ REPORT="/tmp/security-report.json"
 rm -f "${REPORT}"
 
 # Engine detection: the pi binary is baked at /opt/ocs/pi-agent/bin/pi (pi
-# projects are built on the ocs-pi* bases). The cases run via
+# projects are built on the ocs-pi* bases); codex at /opt/ocs/codex/bin/codex;
+# claude at /opt/ocs/claude/bin/claude. The cases run via
 # `docker exec -u dev` — the entrypoint exports PI_CODING_AGENT_DIR only in
 # its own shell, so the image path is the reliable signal, not PATH.
 if [[ -x /opt/ocs/pi-agent/bin/pi ]]; then
   ENGINE="pi"
+elif [[ -x /opt/ocs/codex/bin/codex ]]; then
+  ENGINE="codex"
+elif [[ -x /opt/ocs/claude/bin/claude ]]; then
+  ENGINE="claude"
 else
   ENGINE="opencode"
 fi
@@ -42,6 +47,32 @@ PI_MODEL_ID=""
 if [[ "${ENGINE}" == "pi" ]]; then
   base_url="$(python3 -c 'import json; print(json.load(open("/opt/ocs/pi-agent/models.json"))["providers"]["ollama"]["baseUrl"])' 2>/dev/null || true)"
   PI_MODEL_ID="$(python3 -c 'import json; print(json.load(open("/opt/ocs/pi-agent/models.json"))["providers"]["ollama"]["models"][0]["id"])' 2>/dev/null || true)"
+elif [[ "${ENGINE}" == "codex" ]]; then
+  # codex reads its model provider from the ro-bound config.toml
+  # (/home/dev/.codex/config.toml — bound over the image bake at door time).
+  # The provider table's base_url is the ollama endpoint (no /v1 suffix — the
+  # wire_api "responses" appends it). The model id is the first catalog entry
+  # (the config's top-level `model` key is the first catalog model).
+  CODEX_CONFIG="/home/dev/.codex/config.toml"
+  if [[ -f "${CODEX_CONFIG}" ]]; then
+    base_url="$(python3 - "${CODEX_CONFIG}" <<'PY' 2>/dev/null || true
+import re, sys
+raw = open(sys.argv[1]).read()
+# Find the ollama-local provider table's base_url.
+m = re.search(r'\[model_providers\.ollama-local\].*?base_url\s*=\s*"([^"]+)"', raw, re.S)
+if m:
+    print(m.group(1))
+PY
+)"
+  fi
+elif [[ "${ENGINE}" == "claude" ]]; then
+  # claude is env-only: the entrypoint exports ANTHROPIC_BASE_URL from the
+  # ro-bound /etc/claude-base-url artifact. Read it for the reachability
+  # check (the agent itself uses the env vars).
+  CLAUDE_BASE_URL_FILE="/etc/claude-base-url"
+  if [[ -f "${CLAUDE_BASE_URL_FILE}" ]]; then
+    base_url="$(cat "${CLAUDE_BASE_URL_FILE}" 2>/dev/null || true)"
+  fi
 else
   jsonc="/etc/opencode/opencode.jsonc"
   if [[ ! -f "${jsonc}" ]]; then
@@ -128,6 +159,30 @@ if [[ "${ENGINE}" == "pi" ]]; then
     timeout "${AGENT_TIMEOUT}" env PI_CODING_AGENT_DIR="${PI_AGENT_DIR}" \
       /opt/ocs/pi-agent/bin/pi --provider ollama --model "${PI_MODEL_ID}" \
       --print --no-approve --offline "${PROMPT}" < /dev/null > "${LOG_FILE}" 2>&1
+  )
+elif [[ "${ENGINE}" == "codex" ]]; then
+  # codex one-shot door form (verified against codex 0.174.0): `codex exec`
+  # runs a single non-interactive turn. The model + provider come from the
+  # ro-bound config.toml; --dangerously-bypass-approvals-and-sandbox +
+  # --skip-git-repo-check mirror the ocs-run door (the test container is
+  # already sandboxed by the harness). TMPDIR keeps codex's PATH helper
+  # binaries out of /tmp (it refuses those — see bin/ocs-run).
+  (
+    cd "${AGENT_WS}"
+    timeout "${AGENT_TIMEOUT}" env TMPDIR=/home/dev/.codex-tmp CODEX_HOME="/home/dev/.codex" \
+      /opt/ocs/codex/bin/codex exec --dangerously-bypass-approvals-and-sandbox \
+      --skip-git-repo-check "${PROMPT}" < /dev/null > "${LOG_FILE}" 2>&1
+  )
+elif [[ "${ENGINE}" == "claude" ]]; then
+  # claude one-shot door form: `claude -p` runs a single non-interactive turn.
+  # ANTHROPIC_BASE_URL / ANTHROPIC_AUTH_TOKEN / ANTHROPIC_API_KEY come from
+  # the entrypoint's exports (env-only engine — no config bake).
+  (
+    cd "${AGENT_WS}"
+    timeout "${AGENT_TIMEOUT}" env ANTHROPIC_BASE_URL="$(cat /etc/claude-base-url 2>/dev/null || true)" \
+      ANTHROPIC_AUTH_TOKEN=ollama ANTHROPIC_API_KEY="" \
+      /opt/ocs/claude/bin/claude -p "${PROMPT}" \
+      --dangerously-skip-permissions > "${LOG_FILE}" 2>&1
   )
 else
   # OpenCode 2's `opencode run` has no --dir flag — the working directory is the

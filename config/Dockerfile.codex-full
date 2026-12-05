@@ -1,0 +1,79 @@
+# ==========================================================================
+# Dockerfile.codex-full — thin per-project tail for the codex one-shot door (full).
+#
+# Builds on the precompiled "full codex" base image `ocs-codex-full`
+# (config/codex.Dockerfile = the neutral `ocs-full` + Node + codex, created by
+# `ocs rebuild` before this file is built). That base already carries: the
+# neutral `ocs-base` harness floor + the full dev toolchain (`ocs-full`:
+# shellcheck, CSV/OCR/PDF/graphviz/fonts/… + the large pip data/office/sci
+# stack) PLUS the prebuilt Node.js toolchain + the baked codex CLI (pinned,
+# version-guarded). It carries NO opencode/pi CLI (ocs-full is engine-neutral).
+#
+# This profile adds ONLY the PER-PROJECT configuration variables: the squid
+# whitelist/config, host-ports, intranet-endpoints, agent-dns, landlock helper,
+# the codex config.toml (from the CODEX_BASE_URL build arg), and the entrypoint.
+#
+# NOTE: unlike the opencode profiles, there is NO /opencode-password block —
+# codex is a separate engine with no web server / basic-auth password. The
+# entrypoint guards the password block per engine.
+#
+# Layers: python:3.13-slim-bookworm <- ocs-base <- ocs-full <- ocs-codex-full
+#          <- THIS (tail)
+# ==========================================================================
+
+# FROM ocs-codex-full — the precompiled full codex base already carries the
+# Debian base, the common apt set (the sandbox harness), the full toolchain,
+# the prebuilt Node.js + npm toolchain, the baked codex CLI, the `dev` user +
+# dirs, and the git-hook neutralization + xdg-open stub. Nothing else is
+# re-declared here.
+FROM ocs-codex-full
+
+# USER_ID/GROUP_ID: the dev user already exists in the base. The base's ARGs
+# don't survive FROM, so re-declare them here to chown config.toml below.
+# CODEX_BASE_URL: the ollama endpoint (host:port) — REQUIRED, validated by
+# `ocs rebuild` (required for codex projects; the URL's host:port must be in
+# the project's intranet-endpoints:). The container has no runtime internet,
+# so config.toml (with the base_url baked in) is the only way the codex
+# engine reaches the model.
+ARG USER_ID
+ARG GROUP_ID
+
+# --- codex config.toml (ollama provider, derived from config/opencode.jsonc) -----
+# Same derivation as Dockerfile.codex-mini: codex-config.toml is staged
+# host-side by `ocs rebuild` (bin/ocs-rebuild-container ->
+# build_codex_config_toml()) — model_provider + [model_providers.<id>] with
+# base_url + wire_api = "responses" (verified against ollama 0.40.21). The
+# guard below fails fast on a codex project that forgot 'codex-base-url:'.
+ARG CODEX_BASE_URL=""
+# codex-config.toml is the derived per-project config — a real build-context
+# file, NOT something a RUN can generate: a RUN runs on the container
+# filesystem and cannot see the build context. COPY it in, then fix
+# ownership/permissions.
+COPY codex-config.toml /opt/ocs/codex/config.toml
+RUN if [ -z "${CODEX_BASE_URL}" ]; then \
+        echo "ERROR: codex project without CODEX_BASE_URL — set 'codex-base-url:' in opencode-sandbox-config.yaml" >&2; exit 1; \
+    fi
+RUN chown "${USER_ID}:${GROUP_ID}" /opt/ocs/codex/config.toml \
+    && chmod 0644 /opt/ocs/codex/config.toml
+
+# --- squid proxy configuration ----------------------------------------------
+COPY squid.conf /etc/squid/squid.conf
+COPY squid-whitelist.txt /etc/squid/squid-whitelist.txt
+
+# --- firewall configuration ---------------------------------------------------
+COPY host-ports.txt /etc/host-ports.txt
+COPY intranet-endpoints.txt /etc/intranet-endpoints.txt
+COPY agent-dns /etc/agent-dns
+COPY landlock /etc/landlock
+COPY egress-audit /etc/egress-audit
+
+# --- landlock kernel-boundary helper (opt-in) ---------------------------------
+COPY landlock.py /opt/ocs/landlock.py
+RUN chmod 0644 /opt/ocs/landlock.py
+
+# --- entrypoint ---------------------------------------------------------------
+COPY entrypoint.sh /entrypoint.sh
+RUN chmod +x /entrypoint.sh
+
+WORKDIR ${WORKSPACE_DIR}
+ENTRYPOINT ["/entrypoint.sh"]

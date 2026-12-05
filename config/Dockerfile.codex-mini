@@ -1,0 +1,84 @@
+# ==========================================================================
+# Dockerfile.codex-mini — thin per-project tail for the codex one-shot door.
+#
+# Builds on the precompiled "lean codex" base image `ocs-codex-minimal`
+# (config/codex-minimal.Dockerfile = the neutral `ocs-base` + Node + codex,
+# created by `ocs rebuild` before this file is built). That base already
+# carries: the Debian base + the common sandbox-harness apt set (squid/
+# iptables/gosu/…) + the `dev` user + dirs + the git-hook neutralization +
+# the xdg-open stub (inherited from the neutral `ocs-base`) + the prebuilt
+# Node.js toolchain + the baked codex CLI (pinned, version-guarded).
+#
+# This profile adds ONLY the PER-PROJECT configuration variables: the squid
+# whitelist/config, host-ports, intranet-endpoints, agent-dns, landlock helper,
+# the codex config.toml (from the CODEX_BASE_URL build arg), and the entrypoint.
+#
+# NOTE: unlike the opencode profiles, there is NO /opencode-password block —
+# codex is a separate engine with no web server / basic-auth password. The
+# entrypoint guards the password block per engine (it never reads /opencode-
+# password for codex/claude/pi).
+#
+# Layers: python:3.13-slim-bookworm <- ocs-base <- ocs-codex-minimal <- THIS (tail)
+# ==========================================================================
+
+# FROM ocs-codex-minimal — the precompiled lean codex base already carries the
+# Debian base, the common apt set (the sandbox harness), the prebuilt Node.js
+# + npm toolchain, the baked codex CLI, the `dev` user + dirs, and the
+# git-hook neutralization + xdg-open stub. Nothing else is re-declared here.
+FROM ocs-codex-minimal
+
+# USER_ID/GROUP_ID: the dev user already exists in the base; the base ARGs
+# do not survive FROM, so re-declare them here to `chown` config.toml below.
+# CODEX_BASE_URL: the ollama endpoint (host:port) — REQUIRED, validated by
+# `ocs rebuild` (required for codex projects; the URL's host:port must be in
+# the project's intranet-endpoints:). The container has no runtime internet,
+# so config.toml (with the base_url baked in) is the only way the codex
+# engine reaches the model.
+ARG USER_ID
+ARG GROUP_ID
+
+# --- codex config.toml (ollama provider, derived from config/opencode.jsonc) -----
+# The codex engine needs a config.toml pointing at the project's ollama
+# endpoint: model_provider + a [model_providers.<id>] table with base_url and
+# wire_api = "responses" (verified against ollama 0.40.21: /v1/responses is
+# served). Project-scoped .codex/config.toml CANNOT set provider keys, so the
+# provider config must live at the user level — staged host-side by
+# `ocs rebuild` (bin/ocs-rebuild-container -> build_codex_config_toml()) into
+# the build context as codex-config.toml, COPY'd into $CODEX_HOME here, then
+# baked into the dev user's home via the entrypoint's CODEX_HOME seeding
+# (the home is a tmpfs at runtime; the image bake is the fallback).
+# opencode/pi/claude projects pass an empty CODEX_BASE_URL and skip this bake,
+# so the guard below only fails fast on a codex project that forgot the key.
+ARG CODEX_BASE_URL=""
+# codex-config.toml is the derived per-project config — a real build-context
+# file (bin/ocs-rebuild-container -> build_codex_config_toml), NOT something a
+# RUN can generate: a RUN runs on the container filesystem and cannot see the
+# build context. COPY it in, then fix ownership/permissions.
+COPY codex-config.toml /opt/ocs/codex/config.toml
+RUN if [ -z "${CODEX_BASE_URL}" ]; then \
+        echo "ERROR: codex project without CODEX_BASE_URL — set 'codex-base-url:' in opencode-sandbox-config.yaml" >&2; exit 1; \
+    fi
+RUN chown "${USER_ID}:${GROUP_ID}" /opt/ocs/codex/config.toml \
+    && chmod 0644 /opt/ocs/codex/config.toml
+
+# --- squid proxy configuration ----------------------------------------------
+COPY squid.conf /etc/squid/squid.conf
+COPY squid-whitelist.txt /etc/squid/squid-whitelist.txt
+
+# --- firewall configuration ---------------------------------------------------
+COPY host-ports.txt /etc/host-ports.txt
+COPY intranet-endpoints.txt /etc/intranet-endpoints.txt
+COPY agent-dns /etc/agent-dns
+COPY landlock /etc/landlock
+COPY egress-audit /etc/egress-audit
+
+# --- landlock kernel-boundary helper (opt-in) ---------------------------------
+COPY landlock.py /opt/ocs/landlock.py
+RUN chmod 0644 /opt/ocs/landlock.py
+
+# --- entrypoint ---------------------------------------------------------------
+COPY entrypoint.sh /entrypoint.sh
+RUN chmod +x /entrypoint.sh
+
+WORKDIR ${WORKSPACE_DIR}
+ENTRYPOINT ["/entrypoint.sh"]

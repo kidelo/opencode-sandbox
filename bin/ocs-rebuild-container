@@ -149,6 +149,16 @@ if [[ -f "${CONFIG_FILE}" ]]; then
        # pi-mini/pi-full tails, which bake it into the image's models.json.
        # The pi bases are host-shared again (no per-project URL baked there).
        cfg_pi_base_url=""
+       # codex / claude model baseUrl (codex-mini/codex-full and
+       # claude-mini/claude-full projects; the `codex-base-url:` /
+       # `claude-base-url:` config keys, validated — REQUIRED for the
+       # respective engine — against intranet-endpoints:). The codex base url
+       # is baked into the derived codex-config.toml (passed as --build-arg
+       # CODEX_BASE_URL to the codex tails, which COPY it into the image); the
+       # claude base url is consumed env-only (entrypoint reads the committed
+       # claude-base-url artifact — no image bake).
+       cfg_codex_base_url=""
+       cfg_claude_base_url=""
        # pi agent extra plugins (pi one-shot door only; the `pi-plugins:` config
        # key, validated to `npm:<name>@<version>` sources, baked into the
        # pi-mini/pi-full images at build time). The base bake already includes
@@ -190,6 +200,8 @@ if [[ -f "${CONFIG_FILE}" ]]; then
                  egress-audit)             cfg_egress_audit="${top_value}" ;;
                  nofile)                   cfg_nofile="${top_value}" ;;
                  pi-base-url)               cfg_pi_base_url="${top_value}" ;;
+                 codex-base-url)            cfg_codex_base_url="${top_value}" ;;
+                 claude-base-url)           cfg_claude_base_url="${top_value}" ;;
                  # sandbox-name and workspace are handled by shared
               esac
         fi
@@ -426,6 +438,76 @@ if [[ -f "${CONFIG_FILE}" ]]; then
     done
   done < "${INTRANET_ENDPOINTS}"
 
+  # codex-base-url: per-project codex config.toml baseUrl (codex projects
+  # only). For codex the container has no runtime internet, so the derived
+  # config.toml (with the base_url baked into the provider table) is the ONLY
+  # way the codex engine resolves the model. REQUIRED for codex
+  # projects (codex-mini/codex-full); its URL shape + the endpoint rule are
+  # identical to pi-base-url (strict http(s)://ipv4:port, host:port must be in
+  # intranet-endpoints:).
+  if [[ "${cfg_dockerfile}" == "codex-mini" || "${cfg_dockerfile}" == "codex-full" ]]; then
+    if [[ -z "${cfg_codex_base_url}" ]]; then
+      echo "ERROR: 'codex-base-url:' is REQUIRED for codex projects (codex-mini/codex-full) but is empty." >&2
+      exit 1
+    fi
+    if [[ ! "${cfg_codex_base_url}" =~ ^https?://[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}:[1-9][0-9]*(/.*)?$ ]]; then
+      echo "ERROR: 'codex-base-url:' '${cfg_codex_base_url}' is not a valid 'http(s)://ipv4:port' URL." >&2
+      exit 1
+    fi
+    cex="${cfg_codex_base_url#*://}"
+    cex="${cex%%/*}"
+    if ! grep -qxF -- "${cex}" "${INTRANET_ENDPOINTS}"; then
+      echo "ERROR: 'codex-base-url:' '${cfg_codex_base_url}' points at '${cex}', which is not in 'intranet-endpoints:'." >&2
+      echo "  Add '${cex}' to the project's intranet-endpoints: list (it must be firewall-allowed)." >&2
+      exit 1
+    fi
+    echo "  codex-base-url: ${cfg_codex_base_url}"
+    printf '%s\n' "${cfg_codex_base_url}" > "${STAGE_DIR}/codex-base-url"
+    chmod u=rw,go= "${STAGE_DIR}/codex-base-url"
+
+    # Derive the codex config.toml from the common catalog (config/opencode.jsonc
+    # "providers.ollama.models") + the base url: model_provider, the first
+    # catalog model as the default, web_search disabled, and a RENAMED provider
+    # table ([model_providers.ollama-local] — "ollama" is a reserved built-in
+    # id in codex 0.174.0 and cannot be overridden; verified live). Staged into
+    # the build context so the codex tails can COPY it into /opt/ocs/codex/.
+    build_codex_config_toml "${STAGE_DIR}/codex-config.toml" "${cfg_codex_base_url}"
+  fi
+
+  # claude-base-url: the ollama endpoint for claude projects (claude-mini/
+  # claude-full). Claude Code is configured ENTIRELY by env vars
+  # (ANTHROPIC_BASE_URL / ANTHROPIC_AUTH_TOKEN — the entrypoint exports them
+  # from this artifact), so there is NO image bake: the artifact only has to
+  # be committed here (same URL shape + endpoint rule as the others).
+  if [[ "${cfg_dockerfile}" == "claude-mini" || "${cfg_dockerfile}" == "claude-full" ]]; then
+    if [[ -z "${cfg_claude_base_url}" ]]; then
+      echo "ERROR: 'claude-base-url:' is REQUIRED for claude projects (claude-mini/claude-full) but is empty." >&2
+      exit 1
+    fi
+    if [[ ! "${cfg_claude_base_url}" =~ ^https?://[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}:[1-9][0-9]*(/.*)?$ ]]; then
+      echo "ERROR: 'claude-base-url:' '${cfg_claude_base_url}' is not a valid 'http(s)://ipv4:port' URL." >&2
+      exit 1
+    fi
+    clx="${cfg_claude_base_url#*://}"
+    clx="${clx%%/*}"
+    if ! grep -qxF -- "${clx}" "${INTRANET_ENDPOINTS}"; then
+      echo "ERROR: 'claude-base-url:' '${cfg_claude_base_url}' points at '${clx}', which is not in 'intranet-endpoints:'." >&2
+      echo "  Add '${clx}' to the project's intranet-endpoints: list (it must be firewall-allowed)." >&2
+      exit 1
+    fi
+    echo "  claude-base-url: ${cfg_claude_base_url}"
+    # Strip the trailing /v1: Claude Code appends /v1/messages to
+    # ANTHROPIC_BASE_URL itself, so the artifact must hold the bare origin
+    # (verified: with /v1 the model call hits .../v1/v1/messages and fails).
+    # The repo template's claude-base-url carries /v1 (it is the model-
+    # endpoint URL); codex is the opposite — its provider base_url wants /v1
+    # (see build_codex_config_toml in bin/shared).
+    cl_base="${cfg_claude_base_url%/}"
+    cl_base="${cl_base%/v1}"
+    printf '%s\n' "${cl_base}" > "${STAGE_DIR}/claude-base-url"
+    chmod u=rw,go= "${STAGE_DIR}/claude-base-url"
+  fi
+
   # pi-base-url: per-project models.json baseUrl (pi projects only). For pi the
   # container has no runtime internet, so models.json is the ONLY way the pi
   # engine resolves the model — a missing/bad URL fails the bake. It is
@@ -466,13 +548,14 @@ if [[ -f "${CONFIG_FILE}" ]]; then
     # build time.
     build_pi_models_json "${STAGE_DIR}/pi-models.json" "${cfg_pi_base_url}"
   else
-    # opencode projects: the SHARED Dockerfile.test does an unconditional COPY
-    # of pi-models.json (the pi test image needs the per-project models.json;
-    # the opencode test image has no pi binary and never reads it). Stage a
-    # minimal valid models.json so that unconditional COPY always succeeds —
-    # it lands in the opencode image's /opt/ocs/pi-agent/ and is inert. (The
-    # working opencode tails, minimal/full, never COPY it, so this stub is
-    # only consumed by the test image.)
+    # opencode/pi/claude projects: the SHARED Dockerfile.test does an
+    # unconditional COPY of pi-models.json (the pi test image needs the
+    # per-project models.json; the other engines' test images have no pi
+    # binary and never read it). Stage a minimal valid models.json so that
+    # unconditional COPY always succeeds — it lands in the non-pi test
+    # image's /opt/ocs/pi-agent/ and is inert. (The working non-pi tails,
+    # minimal/full/codex-*/claude-*, never COPY it, so this stub is only
+    # consumed by the test image.)
     cat > "${STAGE_DIR}/pi-models.json" <<'JSON'
 {
   "providers": {
@@ -486,7 +569,42 @@ if [[ -f "${CONFIG_FILE}" ]]; then
 }
 JSON
     chmod u=rw,go= "${STAGE_DIR}/pi-models.json"
-    echo "  Staged a stub pi-models.json (opencode project — inert for the shared test COPY)"
+    echo "  Staged a stub pi-models.json (non-pi project — inert for the shared test COPY)"
+    # Same for codex-config.toml: Dockerfile.test COPYs it unconditionally
+    # (the codex test image needs the derived config; the other engines' test
+    # images have no codex binary and never read it). Non-codex projects get a
+    # minimal stub so the COPY always succeeds — codex projects already have
+    # the REAL derived config from the codex-base-url block above, so the stub
+    # is skipped there (guarded by the codex profiles, not by file existence:
+    # a stale derived file from a previous run must not survive either way).
+    if [[ "${cfg_dockerfile}" != "codex-mini" && "${cfg_dockerfile}" != "codex-full" ]]; then
+      cat > "${STAGE_DIR}/codex-config.toml" <<'TOML'
+# Stub codex config.toml — staged for non-codex projects so Dockerfile.test's
+# unconditional COPY succeeds. Inert for non-codex test images (no codex
+# binary). A codex project never reaches this stub: its codex-base-url block
+# above derives the real config via build_codex_config_toml().
+model_provider = "ollama-local"
+model = "stub-model"
+web_search = "disabled"
+
+[model_providers.ollama-local]
+base_url = "http://127.0.0.1:11434/v1"
+wire_api = "responses"
+requires_openai_auth = false
+TOML
+      chmod u=rw,go= "${STAGE_DIR}/codex-config.toml"
+      echo "  Staged a stub codex-config.toml (non-codex project — inert for the shared test COPY)"
+    fi
+    # Same for claude-base-url: Dockerfile.test COPYs it unconditionally (the
+    # claude test image needs it; the other engines' test images have no claude
+    # binary and never read it). Non-claude projects get a stub so the COPY
+    # always succeeds — claude projects already have the REAL artifact from the
+    # claude-base-url block above, so the stub is skipped there.
+    if [[ "${cfg_dockerfile}" != "claude-mini" && "${cfg_dockerfile}" != "claude-full" ]]; then
+      printf '%s\n' "http://127.0.0.1:11434" > "${STAGE_DIR}/claude-base-url"
+      chmod u=rw,go= "${STAGE_DIR}/claude-base-url"
+      echo "  Staged a stub claude-base-url (non-claude project — inert for the shared test COPY)"
+    fi
   fi
 
   # Validate host-ports: bare TCP port, 1-65535 (same shape+range rule as the
@@ -643,8 +761,10 @@ fi
 # independent (pi needs no opencode CLI) and are NOT driven by OCS_BASE_API —
 # except ocs-pi-full (FROM ocs-full), which stamps
 # ocs-pi-upstream-api == OCS_BASE_API so a bump in the neutral full chain
-# re-bakes it too.
-OCS_BASE_API="16"
+# re-bakes it too. The codex/claude chains work the same way
+# (OCS_CODEX_BASE_DEPS / OCS_CLAUDE_BASE_DEPS + the *-full
+# ocs-<engine>-upstream-api stamp).
+OCS_BASE_API="17"
 OPENCODE_BUILD_VERSION="2.4.4"
 # Single source of the pi-bake stack version (stamped as the ocs-pi-deps label
 # and checked in the pi-base reuse keys): the pi CLI + extra plugins baked
@@ -662,6 +782,23 @@ OPENCODE_BUILD_VERSION="2.4.4"
 # token here; `lifelines` is a pip package in the neutral full chain
 # (config/full.Dockerfile), not a pi-bake, so it does not belong in this key.
 OCS_PI_BASE_DEPS="node@v24.22.3,pi@1.8.0,pi-subagents@0.90.0,pi-lens@4.5.3,context-mode@2.2.7,pi-better-edit@2.22.0,@dietrichgebert/ponytail@5.3.3,@juicesharp/rpiv-todo@2.16.0,@juicesharp/rpiv-ask-user-question@2.16.0,pi-goal-x@0.35.6,ripgrep,fd-find,pi-subagents-run-split,neutral-base-chain"
+
+# Single source of the codex/claude bake versions (stamped as the
+# ocs-codex-deps / ocs-claude-deps labels and checked in the reuse keys):
+# the engine CLIs baked into the codex/claude bases. Both engines are
+# Node CLIs — Node version tracks the prebuilt toolchain pinned in the
+# bases (v24.22.3, ARG NODE_VERSION). Bump the relevant constant whenever
+# config/codex-minimal.Dockerfile, config/codex.Dockerfile,
+# config/claude-minimal.Dockerfile or config/claude.Dockerfile changes
+# (layer set / structure — the engine-base equivalent of OCS_BASE_API).
+# Pinned (verified 2026-12): codex 0.174.0 (the reserved-provider-id +
+# responses-wire lessons above are against this exact release), claude-code
+# 2.1.337. Read via indirect expansion in ensure_engine_base_minimal/full
+# ("OCS_${engine}_BASE_DEPS"), so shellcheck's SC2034 is suppressed here.
+# shellcheck disable=SC2034
+OCS_CODEX_BASE_DEPS="node@v24.22.3,@openai/codex@0.174.0"
+# shellcheck disable=SC2034
+OCS_CLAUDE_BASE_DEPS="node@v24.22.3,@anthropic-ai/claude-code@2.1.337,manual-install.cjs-v2"
 
 # --- Locales -----------------------------------------------------------------
 # Detect the host's UTF-8-capable locales (`locale -a`) and use them for the
@@ -914,6 +1051,115 @@ ensure_pi_base_full() {
   fi
 }
 
+# --- codex / claude bases (precompiled, on the SAME neutral bases) -----------
+# Same pattern as the pi bases: one minimal + one full base per engine,
+# both layered on the NEUTRAL shared bases (ocs-base / ocs-full), each with
+# its own label set (ocs-codex-* / ocs-claude-* — single source
+# OCS_CODEX_BASE_DEPS / OCS_CLAUDE_BASE_DEPS). The *-full bases additionally
+# stamp ocs-*-upstream-api == OCS_BASE_API so a neutral-chain bump (which
+# re-bakes ocs-full) invalidates them. No per-project artifacts go into the
+# bases — the engine CLIs + the Node toolchain are host-shared; the per-
+# project codex config.toml is staged by the tails' build (Dockerfile.
+# codex-mini/codex-full COPY codex-config.toml), never the base.
+ensure_engine_base_minimal() {
+  local engine="${1:?engine (codex|claude) is required}"
+  local tag="${2:?base image name is required}"
+  local dockerfile="${3:?base Dockerfile path is required}"
+  # Indirect variable read ("OCS_${engine}_BASE_DEPS") would need `${!var}`,
+  # which bash 3.2 (macOS) does not support — resolve via a case instead.
+  local base_deps=""
+  case "${engine}" in
+    codex)  base_deps="${OCS_CODEX_BASE_DEPS}" ;;
+    claude) base_deps="${OCS_CLAUDE_BASE_DEPS}" ;;
+    *)      echo "  ERROR: ensure_engine_base_minimal: unknown engine '${engine}'." >&2; exit 1 ;;
+  esac
+  local base_uid="" base_gid="" base_stamp="" base_locale=""
+  # `|| true`: inspect exits non-zero when the base image does not exist YET
+  # — the first-build case, not an error (see ensure_base_image).
+  base_uid="$("${CONTAINER_RUNTIME}" image inspect --format '{{index .Config.Labels "ocs-'"${engine}"'-uid"}}' "${tag}" 2>/dev/null)" || true
+  base_gid="$("${CONTAINER_RUNTIME}" image inspect --format '{{index .Config.Labels "ocs-'"${engine}"'-gid"}}' "${tag}" 2>/dev/null)" || true
+  base_stamp="$("${CONTAINER_RUNTIME}" image inspect --format '{{index .Config.Labels "ocs-'"${engine}"'-deps"}}' "${tag}" 2>/dev/null)" || true
+  base_locale="$("${CONTAINER_RUNTIME}" image inspect --format '{{index .Config.Labels "ocs-'"${engine}"'-locale"}}' "${tag}" 2>/dev/null)" || true
+  if [[ "${base_uid}" == "${USER_ID}" && "${base_gid}" == "${GROUP_ID}" && "${base_stamp}" == "${base_deps}" && "${base_locale}" == "${HOST_LOCALES}|${HOST_LOCALE_DEFAULT}" ]]; then
+    echo "  ✓ Reusing precompiled ${engine} base image '${tag}' — skipping its shared layers"
+    return 0
+  fi
+  if [[ ! -f "${dockerfile}" ]]; then
+    echo "  ERROR: ${dockerfile} is required to (re)build the precompiled ${engine} base image '${tag}'." >&2
+    exit 1
+  fi
+  echo "Building precompiled ${engine} base image '${tag}' (one-time per host; shared by all ${engine}-mini/${engine}-full projects)..."
+  local base_log
+  base_log="${OPENCODE_SANDBOX_DIR}/docker-build-base.log"
+  # NOTE: no OCS_LOCALES build args here — the engine bases inherit the
+  # locale bake from the neutral base (ocs-base / ocs-full), like the pi
+  # bases. Only USER_ID/GROUP_ID are threaded through.
+  if "${CONTAINER_RUNTIME}" build \
+    --build-arg "USER_ID=${USER_ID}" \
+    --build-arg "GROUP_ID=${GROUP_ID}" \
+    --label "ocs-${engine}-uid=${USER_ID}" \
+    --label "ocs-${engine}-gid=${GROUP_ID}" \
+    --label "ocs-${engine}-deps=${base_deps}" \
+    --label "ocs-${engine}-locale=${HOST_LOCALES}|${HOST_LOCALE_DEFAULT}" \
+    -t "${tag}" \
+    -f "${dockerfile}" \
+    "${SANDBOX_HOME}/config" > "${base_log}" 2>&1; then
+    echo "  ✓ Base image '${tag}' ready"
+  else
+    echo "  ✗ Base image build failed. Output:"
+    cat "${base_log}"
+    exit 1
+  fi
+}
+
+ensure_engine_base_full() {
+  local engine="${1:?engine (codex|claude) is required}"
+  local tag="${2:?base image name is required}"
+  local dockerfile="${3:?base Dockerfile path is required}"
+  # Indirect variable read ("OCS_${engine}_BASE_DEPS") would need `${!var}`,
+  # which bash 3.2 (macOS) does not support — resolve via a case instead.
+  local base_deps=""
+  case "${engine}" in
+    codex)  base_deps="${OCS_CODEX_BASE_DEPS}" ;;
+    claude) base_deps="${OCS_CLAUDE_BASE_DEPS}" ;;
+    *)      echo "  ERROR: ensure_engine_base_full: unknown engine '${engine}'." >&2; exit 1 ;;
+  esac
+  local base_uid="" base_gid="" base_stamp="" base_upstream="" base_locale=""
+  base_uid="$("${CONTAINER_RUNTIME}" image inspect --format '{{index .Config.Labels "ocs-'"${engine}"'-uid"}}' "${tag}" 2>/dev/null)" || true
+  base_gid="$("${CONTAINER_RUNTIME}" image inspect --format '{{index .Config.Labels "ocs-'"${engine}"'-gid"}}' "${tag}" 2>/dev/null)" || true
+  base_stamp="$("${CONTAINER_RUNTIME}" image inspect --format '{{index .Config.Labels "ocs-'"${engine}"'-deps"}}' "${tag}" 2>/dev/null)" || true
+  base_upstream="$("${CONTAINER_RUNTIME}" image inspect --format '{{index .Config.Labels "ocs-'"${engine}"'-upstream-api"}}' "${tag}" 2>/dev/null)" || true
+  base_locale="$("${CONTAINER_RUNTIME}" image inspect --format '{{index .Config.Labels "ocs-'"${engine}"'-locale"}}' "${tag}" 2>/dev/null)" || true
+  if [[ "${base_uid}" == "${USER_ID}" && "${base_gid}" == "${GROUP_ID}" && "${base_stamp}" == "${base_deps}" && "${base_upstream}" == "${OCS_BASE_API}" && "${base_locale}" == "${HOST_LOCALES}|${HOST_LOCALE_DEFAULT}" ]]; then
+    echo "  ✓ Reusing precompiled ${engine} base image '${tag}' — skipping its shared layers"
+    return 0
+  fi
+  if [[ ! -f "${dockerfile}" ]]; then
+    echo "  ERROR: ${dockerfile} is required to (re)build the precompiled ${engine} base image '${tag}'." >&2
+    exit 1
+  fi
+  echo "Building precompiled ${engine} base image '${tag}' (one-time per host; shared by all ${engine}-full projects)..."
+  local base_log
+  base_log="${OPENCODE_SANDBOX_DIR}/docker-build-base.log"
+  if "${CONTAINER_RUNTIME}" build \
+    --build-arg "USER_ID=${USER_ID}" \
+    --build-arg "GROUP_ID=${GROUP_ID}" \
+    --label "ocs-${engine}-uid=${USER_ID}" \
+    --label "ocs-${engine}-gid=${GROUP_ID}" \
+    --label "ocs-${engine}-deps=${base_deps}" \
+    --label "ocs-${engine}-upstream-api=${OCS_BASE_API}" \
+    --label "ocs-${engine}-locale=${HOST_LOCALES}|${HOST_LOCALE_DEFAULT}" \
+    -t "${tag}" \
+    -f "${dockerfile}" \
+    "${SANDBOX_HOME}/config" > "${base_log}" 2>&1; then
+    echo "  ✓ Base image '${tag}' ready"
+  else
+    echo "  ✗ Base image build failed. Output:"
+    cat "${base_log}"
+    exit 1
+  fi
+}
+
 # --- Ensure the precompiled bases the profile needs ----------------------------
 # Engine dispatch:
 #   minimal      -> ocs-base + ocs-opencode-minimal
@@ -922,10 +1168,16 @@ ensure_pi_base_full() {
 #   pi-mini      -> ocs-base + ocs-pi-minimal
 #   pi-full      -> ocs-base + ocs-full + ocs-pi-full (the pi bake rides on
 #                   the neutral full toolchain — pyright inherited)
+#   codex-mini   -> ocs-base + ocs-codex-minimal
+#   codex-full   -> ocs-base + ocs-full + ocs-codex-full
+#   claude-mini  -> ocs-base + ocs-claude-minimal
+#   claude-full  -> ocs-base + ocs-full + ocs-claude-full
 #   test         -> the project's own engine base (chosen by ocs-test via
 #                   the OCS_TEST_BASE_IMAGE env: `ocs-pi-minimal` for pi
-#                   projects, `ocs-opencode-minimal` otherwise) — the TEST
-#                   image is FROM it (Dockerfile.test's ARG BASE_IMAGE).
+#                   projects, `ocs-codex-minimal` for codex, `ocs-claude-
+#                   minimal` for claude, `ocs-opencode-minimal` otherwise) —
+#                   the TEST image is FROM it (Dockerfile.test's ARG
+#                   BASE_IMAGE).
 case "${DOCKERFILE_NAME}" in
   pi-mini)
     ensure_base_image "ocs-base" "${SANDBOX_HOME}/config/base.Dockerfile"
@@ -936,14 +1188,43 @@ case "${DOCKERFILE_NAME}" in
     ensure_base_image "ocs-full" "${SANDBOX_HOME}/config/full.Dockerfile"
     ensure_pi_base_full "ocs-pi-full" "${SANDBOX_HOME}/config/pi.Dockerfile"
     ;;
+  codex-mini)
+    ensure_base_image "ocs-base" "${SANDBOX_HOME}/config/base.Dockerfile"
+    ensure_engine_base_minimal "codex" "ocs-codex-minimal" "${SANDBOX_HOME}/config/codex-minimal.Dockerfile"
+    ;;
+  codex-full)
+    ensure_base_image "ocs-base" "${SANDBOX_HOME}/config/base.Dockerfile"
+    ensure_base_image "ocs-full" "${SANDBOX_HOME}/config/full.Dockerfile"
+    ensure_engine_base_full "codex" "ocs-codex-full" "${SANDBOX_HOME}/config/codex.Dockerfile"
+    ;;
+  claude-mini)
+    ensure_base_image "ocs-base" "${SANDBOX_HOME}/config/base.Dockerfile"
+    ensure_engine_base_minimal "claude" "ocs-claude-minimal" "${SANDBOX_HOME}/config/claude-minimal.Dockerfile"
+    ;;
+  claude-full)
+    ensure_base_image "ocs-base" "${SANDBOX_HOME}/config/base.Dockerfile"
+    ensure_base_image "ocs-full" "${SANDBOX_HOME}/config/full.Dockerfile"
+    ensure_engine_base_full "claude" "ocs-claude-full" "${SANDBOX_HOME}/config/claude.Dockerfile"
+    ;;
   test)
-    if [[ "${OCS_TEST_BASE_IMAGE:-ocs-opencode-minimal}" == "ocs-pi-minimal" ]]; then
-      ensure_base_image "ocs-base" "${SANDBOX_HOME}/config/base.Dockerfile"
-      ensure_pi_base_minimal "ocs-pi-minimal" "${SANDBOX_HOME}/config/pi-minimal.Dockerfile"
-    else
-      ensure_base_image "ocs-base" "${SANDBOX_HOME}/config/base.Dockerfile"
-      ensure_base_image "ocs-opencode-minimal" "${SANDBOX_HOME}/config/opencode-minimal.Dockerfile"
-    fi
+    case "${OCS_TEST_BASE_IMAGE:-ocs-opencode-minimal}" in
+      ocs-pi-minimal)
+        ensure_base_image "ocs-base" "${SANDBOX_HOME}/config/base.Dockerfile"
+        ensure_pi_base_minimal "ocs-pi-minimal" "${SANDBOX_HOME}/config/pi-minimal.Dockerfile"
+        ;;
+      ocs-codex-minimal)
+        ensure_base_image "ocs-base" "${SANDBOX_HOME}/config/base.Dockerfile"
+        ensure_engine_base_minimal "codex" "ocs-codex-minimal" "${SANDBOX_HOME}/config/codex-minimal.Dockerfile"
+        ;;
+      ocs-claude-minimal)
+        ensure_base_image "ocs-base" "${SANDBOX_HOME}/config/base.Dockerfile"
+        ensure_engine_base_minimal "claude" "ocs-claude-minimal" "${SANDBOX_HOME}/config/claude-minimal.Dockerfile"
+        ;;
+      *)
+        ensure_base_image "ocs-base" "${SANDBOX_HOME}/config/base.Dockerfile"
+        ensure_base_image "ocs-opencode-minimal" "${SANDBOX_HOME}/config/opencode-minimal.Dockerfile"
+        ;;
+    esac
     ;;
   full)
     ensure_base_image "ocs-base" "${SANDBOX_HOME}/config/base.Dockerfile"
@@ -978,6 +1259,7 @@ if "${CONTAINER_RUNTIME}" build \
   --build-arg "USER_ID=${USER_ID}" \
   --build-arg "GROUP_ID=${GROUP_ID}" \
   --build-arg "PI_BASE_URL=${cfg_pi_base_url}" \
+  --build-arg "CODEX_BASE_URL=${cfg_codex_base_url}" \
   ${EXTRA_ARGS_ARRAY[@]+"${EXTRA_ARGS_ARRAY[@]}"} \
   -t "${BUILD_IMAGE_TAG}" \
   -f "${DOCKERFILE_PATH}" \

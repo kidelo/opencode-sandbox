@@ -74,7 +74,7 @@ What it does:
 2. Creates the per-project tree `<project>/.sandbox/{build,state}/`; generates a random web-server password in `build/opencode-password` **only if one does not exist yet** (a rebuild reuses the existing password — it never rotates, so already-authenticated clients keep working; delete the file to force a new one).
 3. Extracts the config into build artifacts: domain whitelist, host ports, intranet endpoints, env passthrough, volume mounts — and the sandbox network CIDR range.
 4. Ensures the **precompiled base images** exist on this host (building them once if they're missing or stale): the neutral `ocs-base` (common packages + `dev` user — no engine CLI, from `config/base.Dockerfile`) and the engine floors — `ocs-opencode-minimal` (+ OpenCode CLI, from `config/opencode-minimal.Dockerfile`) / `ocs-opencode-full` (+ toolchain + CLI + LSP plugin, from `config/opencode-full.Dockerfile`) for opencode projects; `ocs-pi-minimal` / `ocs-pi-full` (+ Node + pi, from `config/pi-minimal.Dockerfile` / `config/pi.Dockerfile`) for pi projects.
-5. Builds the Docker image `ocs-<SANDBOX_ID>` by layering the thin per-project tail (squid/firewall config, password, `entrypoint.sh`) on top of the right base, from the profile named by the `dockerfile:` key (`config/Dockerfile.minimal` / `Dockerfile.full` / `Dockerfile.pi-mini` / `Dockerfile.pi-full`).
+5. Builds the Docker image `ocs-<SANDBOX_ID>` by layering the thin per-project tail (squid/firewall config, password, `entrypoint.sh`) on top of the right base, from the profile named by the `dockerfile:` key (`config/Dockerfile.minimal` / `Dockerfile.full` / `Dockerfile.pi-mini` / `Dockerfile.pi-full` / `Dockerfile.codex-mini` / `Dockerfile.codex-full` / `Dockerfile.claude-mini` / `Dockerfile.claude-full`).
 
 Because the expensive shared layers live in those once-per-host base images, step 5 is a matter of **seconds** regardless of profile — the first `ocs rebuild` on a host pays for the base(s), everything after is fast.
 
@@ -227,7 +227,7 @@ The file you almost always edit is `config/opencode-sandbox-config.yaml`:
 sandbox-name: my-project        # label used in SANDBOX_ID
 opencode-port: 4096             # host port for the web UI
 sandbox-network-cidr: 10.77.0.0/16   # dedicated network range (containers live on 10.77.x.x)
-dockerfile: minimal             # image profile -> config/Dockerfile.minimal (minimal | full)
+dockerfile: minimal             # image profile -> config/Dockerfile.minimal (minimal | full | pi-mini | pi-full | codex-mini | codex-full | claude-mini | claude-full)
 workspace: workspace            # the single rw dir (default); mounted at /workspace
 
 http-domain-whitelist:          # outbound HTTP/HTTPS allowed via the proxy — empty = deny all

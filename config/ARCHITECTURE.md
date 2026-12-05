@@ -1,9 +1,10 @@
-# Unified model catalog (opencode + pi)
+# Unified model catalog (opencode + pi + codex + claude)
 
 ## Single source of truth
 
 `config/opencode.jsonc` -> `providers.ollama.models` is the ONLY place the model
-catalog is declared. One edit, both engines follow. Every other location that
+catalog is declared for the engines that consume it (opencode, pi, codex).
+One edit, all engines follow. Every other location that
 previously hardcoded the model list (the pi Dockerfile bakes, the test image
 bake, case 30) is now DERIVED from this file — at **door time** (see below),
 not just at build time.
@@ -54,11 +55,37 @@ not just at build time.
   `build_run_flags` (the `ocs test` harness containers, which keep their
   image-baked allow-lists).
 
-## Why the transform exists
+### codex (door time)
+- codex reads its model + provider from `config.toml` (`$CODEX_HOME/config.toml`),
+  NOT from the opencode.jsonc mount (same reason as pi).
+- `build_codex_config_toml()` (in `bin/shared`) transforms the same catalog:
+  `model` = the FIRST catalog model id, `model_context_window` from the
+  first model's `limit.context`, `web_search = "disabled"`, and the
+  `model_providers.ollama-local` block from the `codex-base-url:` value
+  (`base_url` with `/v1`, `wire_api = "responses"`,
+  `requires_openai_auth = false`). The provider id must NOT be `ollama` —
+  codex reserves built-in ids and hard-fails overrides.
+- Same door-time derivation: every door re-derives + re-binds the
+  `config.toml` read-only (`/home/dev/.codex/config.toml`); the entrypoint
+  seeds it into the writable `$CODEX_HOME` (with `TMPDIR` outside `/tmp` —
+  codex refuses PATH helper binaries under `/tmp`).
+- Codex does NOT have per-model tables (`[models.<id>]`): TOML keys with `:`
+  are invalid unquoted, so only `[models.new_thread]` exists.
 
-The two engines use different on-disk schemas and pi's container has no
-runtime internet and can't read the ro opencode.jsonc mount. Deriving pi's
-models.json from the opencode.jsonc catalog keeps ONE config file
-authoritative — and since the derivation happens at door time (not just at
-rebuild), the catalog is the source of truth for both engines without any
-manual bake step.
+### claude (runtime env vars)
+- Claude Code does not read the catalog at all — the model is passed on the
+  CLI (`--model <id>`; the `model:` policy key, fallback `OPENCODE_MODEL`)
+  and the endpoint via `ANTHROPIC_BASE_URL` (the bare origin from the
+  `claude-base-url:` artifact, **without** `/v1` — the Claude app appends
+  `/v1/messages` itself).
+- Its "doesn't recognize the model … assumes 1m context" warning is benign;
+  every catalog id works against the ollama server.
+
+## Why the transforms exist
+
+The engines use different on-disk (or env-var) shapes and pi/codex/claude's
+containers have no runtime internet and can't read the ro opencode.jsonc
+mount. Deriving pi's models.json / codex's config.toml from the
+opencode.jsonc catalog keeps ONE config file authoritative — and since the
+derivation happens at door time (not just at rebuild), the catalog is the
+source of truth for every engine without any manual bake step.

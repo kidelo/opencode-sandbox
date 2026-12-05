@@ -319,6 +319,83 @@ if [[ -d /opt/ocs/pi-agent ]]; then
 fi
 
 # ---------------------------------------------------------------------------
+# codex engine seeding (codex one-shot door).
+# The codex CLI + its config.toml are baked into the image at /opt/ocs/codex
+# (build time — the container has no internet, so this is the only way to get
+# codex's offline model resolution). The config.toml points the
+# ollama-local provider at the intranet endpoint. codex reads its config from
+# $CODEX_HOME/config.toml (the user-level config — project-scoped .codex cannot
+# set provider keys). Seed $CODEX_HOME into the dev home and export CODEX_HOME
+# so the codex CLI resolves config.toml from there. The door-time ro-bind
+# mounts the freshly derived config over /home/dev/.codex/config.toml (see
+# build_run_flags), so a catalog/base-url edit reaches codex without `ocs
+# rebuild`; the image bake is the fallback for contexts that skip the bind (the
+# ocs test harness containers). Skipped when /opt/ocs/codex/config.toml is
+# absent (non-codex projects), so their start-up stays clean.
+# ---------------------------------------------------------------------------
+if [[ -f /opt/ocs/codex/config.toml ]]; then
+  export CODEX_HOME="/home/dev/.codex"
+  # Ensure the CODEX_HOME dir exists and the config is reachable there. The
+  # door-time ro-bind already mounts the live config at this path; the image
+  # bake is the fallback (copy it in when the bind is absent, e.g. test image).
+  # NOTE: codex's in-process app-server WRITES inside $CODEX_HOME (socket +
+  # state), so the dir must be dev-writable even when the bind already put
+  # config.toml there — Docker auto-creates bind-mount parents root-owned, and
+  # dev cannot write into a root-owned dir (codex then fails with "failed to
+  # initialize in-process app-server client: Permission denied"). The chown is
+  # skipped for the door-bind case by the mtime guard below... actually the
+  # chown is unconditional and cheap (one stat + chmod on an existing dir).
+  if [[ ! -f "${CODEX_HOME}/config.toml" ]]; then
+    # Single quotes keep $CODEX_HOME for the gosu'd shell — do NOT quote it
+    # here; shellcheck's SC2016 is intentional (see AGENTS.md lint rules).
+    # shellcheck disable=SC2016
+    gosu dev bash -c 'mkdir -p "$CODEX_HOME" && cp /opt/ocs/codex/config.toml "$CODEX_HOME/config.toml"'
+  else
+    # Bind case: Docker auto-created /home/dev/.codex root-owned for the
+    # ro-bind (a bind-mount parent is created root:root). codex's in-process
+    # app-server WRITES inside $CODEX_HOME (socket + state), so the dir must
+    # be dev-writable or codex fails with "failed to initialize in-process
+    # app-server client: Permission denied". Root can chmod a root-owned dir
+    # without CAP_CHOWN (verified: chmod 0777 on the auto-created dir makes
+    # it dev-writable under gosu), so open it up — the config.toml inside is
+    # still ro-bound, so nothing tamperable lands there. NOTE: chmod runs as
+    # ROOT here (the entrypoint is root) — dev cannot chmod a root-owned dir.
+    chmod 0777 "${CODEX_HOME}" 2>/dev/null || true
+  fi
+  # Make the baked codex CLI (installed to /opt/ocs/codex/bin) reachable on
+  # PATH for the codex door; harmless for other doors.
+  export PATH="/opt/ocs/codex/bin:${PATH}"
+  echo ">> codex config seeded at ${CODEX_HOME}/config.toml (CODEX_HOME exported for the codex door)"
+fi
+
+# ---------------------------------------------------------------------------
+# claude engine env (claude one-shot door).
+# Claude Code is configured ENTIRELY by env vars — there is no per-project
+# image bake. The door-time ro-bind mounts the committed claude-base-url
+# artifact at /etc/claude-base-url (see build_run_flags); the entrypoint reads
+# it and exports ANTHROPIC_BASE_URL (the intranet ollama endpoint, WITHOUT a
+# /v1 suffix — Claude Code appends /v1/messages itself), ANTHROPIC_AUTH_TOKEN
+# (a fixed placeholder — ollama needs no real auth), and ANTHROPIC_API_KEY
+# (emptied so Claude Code does not fall back to a real Anthropic key). Skipped
+# when /etc/claude-base-url is absent (non-claude projects), so their start-up
+# stays clean.
+# ---------------------------------------------------------------------------
+if [[ -f /etc/claude-base-url ]]; then
+  _claude_base_url="$(cat /etc/claude-base-url 2>/dev/null || true)"
+  if [[ -n "${_claude_base_url}" ]]; then
+    export ANTHROPIC_BASE_URL="${_claude_base_url}"
+    export ANTHROPIC_AUTH_TOKEN="ollama"
+    export ANTHROPIC_API_KEY=""
+    # Make the baked claude CLI (installed to /opt/ocs/claude/bin by the base)
+    # reachable on PATH for the claude door; harmless for other doors. The
+    # marker file only exists for claude projects, so this never runs on
+    # non-claude engines.
+    export PATH="/opt/ocs/claude/bin:${PATH}"
+    echo ">> claude engine env exported (ANTHROPIC_BASE_URL=${ANTHROPIC_BASE_URL})"
+  fi
+fi
+
+# ---------------------------------------------------------------------------
 # Start OpenCode as the dev user (gosu drops root, env is inherited).
 # - OPCODE_CMD set: run that command (used by ocs-interactive / ocs-run, which
 #   pin the model themselves), e.g. OPCODE_CMD='opencode' for the interactive TUI.

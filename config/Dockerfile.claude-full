@@ -1,0 +1,55 @@
+# ==========================================================================
+# Dockerfile.claude-full — thin per-project tail for the claude one-shot door (full).
+#
+# Builds on the precompiled "full claude" base image `ocs-claude-full`
+# (config/claude.Dockerfile = the neutral `ocs-full` + Node + claude, created
+# by `ocs rebuild` before this file is built). That base already carries: the
+# neutral `ocs-base` harness floor + the full dev toolchain (`ocs-full`:
+# shellcheck, CSV/OCR/PDF/graphviz/fonts/… + the large pip data/office/sci
+# stack) PLUS the prebuilt Node.js toolchain + the baked claude CLI (pinned,
+# version-guarded). It carries NO opencode/pi/codex CLI (ocs-full is
+# engine-neutral).
+#
+# This profile adds ONLY the PER-PROJECT configuration variables: the squid
+# whitelist/config, host-ports, intranet-endpoints, agent-dns, landlock helper,
+# and the entrypoint. The claude engine is configured entirely by env vars
+# (ANTHROPIC_BASE_URL / ANTHROPIC_AUTH_TOKEN — exported by the entrypoint from
+# the per-project claude-base-url: / model: keys), so NOTHING engine-specific
+# is baked per-project here at all.
+#
+# NOTE: unlike the opencode profiles, there is NO /opencode-password block —
+# claude is a separate engine with no web server / basic-auth password. The
+# entrypoint guards the password block per engine.
+#
+# Layers: python:3.13-slim-bookworm <- ocs-base <- ocs-full <- ocs-claude-full
+#          <- THIS (tail)
+# ==========================================================================
+
+# FROM ocs-claude-full — the precompiled full claude base already carries the
+# Debian base, the common apt set (the sandbox harness), the full toolchain,
+# the prebuilt Node.js + npm toolchain, the baked claude CLI, the `dev` user +
+# dirs, and the git-hook neutralization + xdg-open stub. Nothing else is
+# re-declared here.
+FROM ocs-claude-full
+
+# --- squid proxy configuration ----------------------------------------------
+COPY squid.conf /etc/squid/squid.conf
+COPY squid-whitelist.txt /etc/squid/squid-whitelist.txt
+
+# --- firewall configuration ---------------------------------------------------
+COPY host-ports.txt /etc/host-ports.txt
+COPY intranet-endpoints.txt /etc/intranet-endpoints.txt
+COPY agent-dns /etc/agent-dns
+COPY landlock /etc/landlock
+COPY egress-audit /etc/egress-audit
+
+# --- landlock kernel-boundary helper (opt-in) ---------------------------------
+COPY landlock.py /opt/ocs/landlock.py
+RUN chmod 0644 /opt/ocs/landlock.py
+
+# --- entrypoint ---------------------------------------------------------------
+COPY entrypoint.sh /entrypoint.sh
+RUN chmod +x /entrypoint.sh
+
+WORKDIR ${WORKSPACE_DIR}
+ENTRYPOINT ["/entrypoint.sh"]

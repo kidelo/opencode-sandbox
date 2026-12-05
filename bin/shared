@@ -204,20 +204,22 @@ use_sandbox_root() {
 
 # Engine of the project — single source for door engine detection is the
 # `dockerfile:` key of the project config (config/opencode-sandbox-config.yaml).
-# Returns "pi" for the pi profiles (pi-mini, pi-full) and "opencode"
-# otherwise (incl. the default). Image labels cannot be used: they do not
-# survive `FROM` (the per-project working images carry none), so the config
-# is the host-side ground truth.
+# Returns "pi" for the pi profiles (pi-mini, pi-full), "codex" for the codex
+# profiles (codex-mini, codex-full), "claude" for the claude profiles
+# (claude-mini, claude-full), and "opencode" otherwise (incl. the default).
+# Image labels cannot be used: they do not survive `FROM` (the per-project
+# working images carry none), so the config is the host-side ground truth.
 project_engine() {
   local d
   d="$(sed -n 's/^dockerfile:[[:space:]]*//p' "${CONFIG_FILE:-}" 2>/dev/null | head -n 1 || true)"
   d="${d%%#*}"
   d="$(printf '%s' "${d}" | tr -d '[:space:]')"
-  if [[ "${d}" == "pi-mini" || "${d}" == "pi-full" ]]; then
-    echo "pi"
-  else
-    echo "opencode"
-  fi
+  case "${d}" in
+    pi-mini|pi-full)     echo "pi" ;;
+    codex-mini|codex-full) echo "codex" ;;
+    claude-mini|claude-full) echo "claude" ;;
+    *)                   echo "opencode" ;;
+  esac
 }
 
 print_sandbox_dir() {
@@ -404,6 +406,175 @@ canonicalize_ollama_id() {
 }
 
 # ---------------------------------------------------------------------------
+# Unified model catalog -> codex config.toml transform.
+#
+# Same catalog source as the pi models.json (config/opencode.jsonc,
+# providers.ollama.models) — but codex resolves its provider from a
+# config.toml (model_provider + a [model_providers.<id>] table). Project-
+# scoped .codex/config.toml CANNOT set provider keys, so the provider config
+# must live at the USER level ($CODEX_HOME/config.toml). This helper derives
+# that file host-side (python3 available on the host) and emits it to $1,
+# injecting the ollama endpoint given as $2. It is a no-op / error only if the
+# catalog is malformed — a bad catalog must fail the rebuild, not silently
+# bake a missing-model image.
+#
+# The ollama provider uses wire_api = "responses" — VERIFIED against ollama
+# 0.40.21: the server serves /v1/responses (a real request returns a
+# resp_... JSON object), and codex's OpenAI-compatible provider requires the
+# "responses" wire. Provider id "ollama" is RESERVED by codex (built-in
+# provider IDs — openai, ollama, lmstudio, amazon-bedrock*, gcp — cannot be
+# overridden in model_providers; verified against codex 0.174.0: a
+# [model_providers.ollama] table is rejected as "reserved built-in provider
+# ID"), and the built-in one defaults to a cloud endpoint — so the explicit
+# table must use a renamed id ("ollama-local"; verified working end-to-end).
+#
+# Emits nothing and returns 1 on any error; callers `set -e` handle it.
+# ---------------------------------------------------------------------------
+build_codex_config_toml() {
+  local out_path="${1:?usage: build_codex_config_toml <out-path>}"
+  local base_url="${2:?usage: build_codex_config_toml <out-path> <baseUrl>}"
+  local cfg_file="${SANDBOX_JSONC_FILE:?need SANDBOX_JSONC_FILE}"
+  if ! command -v python3 >/dev/null 2>&1; then
+    echo "ERROR: python3 is required to derive the codex config.toml from the model catalog." >&2
+    exit 1
+  fi
+  if [[ ! -f "${cfg_file}" ]]; then
+    echo "ERROR: model catalog not found at ${cfg_file}." >&2
+    exit 1
+  fi
+  # The python transform (build_codex_config_toml_python) reads the catalog +
+  # base_url and emits the config.toml to $out_path directly.
+  if ! build_codex_config_toml_python "${out_path}" "${base_url}"; then
+    echo "ERROR: failed to derive the codex config.toml from config/opencode.jsonc (bad catalog?)." >&2
+    echo "  'providers.ollama.models' must be a map of {name, modelID, limit.{context,output}}." >&2
+    exit 1
+  fi
+  chown "${USER_ID:-$(id -u)}:${GROUP_ID:-$(id -g)}" "${out_path}" 2>/dev/null || true
+  chmod 0644 "${out_path}" 2>/dev/null || true
+}
+
+# ---------------------------------------------------------------------------
+# Standalone python transform: opencode.jsonc catalog -> codex config.toml.
+#
+# config/opencode.jsonc is the SINGLE model-catalog source. The codex engine
+# does NOT read that read-only mount — it resolves its provider from a
+# config.toml at $CODEX_HOME (user level: project-scoped config cannot set
+# provider keys). This runs host-side at `ocs rebuild` (python3 available
+# there) and emits the config.toml to $1, injecting the ollama endpoint given
+# as $2. The catalog is parsed with the same string-aware JSONC comment strip
+# as build_pi_models_json_python (a "//" inside a string value — e.g. the
+# "$schema" URL or the ollama baseURL — must survive).
+#
+# Emits nothing and returns 1 on any error; callers set -e handle it.
+# ---------------------------------------------------------------------------
+build_codex_config_toml_python() {
+  python3 - "$1" "$2" "$SANDBOX_JSONC_FILE" <<'PYEOF'
+import json, sys
+
+out_path, base_url, cfg_file = sys.argv[1], sys.argv[2], sys.argv[3]
+
+def fail(msg):
+    sys.stderr.write("ERROR: " + msg + "\n")
+    sys.exit(1)
+
+with open(cfg_file, "r", encoding="utf-8") as fh:
+    raw = fh.read()
+
+# Strip // line comments that are NOT inside a string (same scanner as the pi
+# transform — a "//" inside a string value, e.g. the ollama baseURL, survives).
+cleaned_lines = []
+for line in raw.split("\n"):
+    in_str = False
+    comment_at = len(line)  # index where a comment starts; len(line) = none
+    for i, ch in enumerate(line):
+        if in_str:
+            if ch == '"':
+                in_str = False
+            continue
+        if ch == '"':
+            in_str = True
+            continue
+        if ch == "/" and (i == 0 or line[i - 1] == "/"):
+            comment_at = i - 1
+            break
+    cleaned_lines.append(line[:comment_at])
+
+try:
+    doc = json.loads("\n".join(cleaned_lines))
+except Exception as exc:  # noqa: BLE001
+    fail("could not parse config/opencode.jsonc as JSONC (%s)" % exc)
+
+ollama = doc.get("providers", {}).get("ollama")
+if not isinstance(ollama, dict):
+    fail("no 'providers.ollama' object found in the catalog")
+
+models = ollama.get("models")
+if not isinstance(models, dict) or not models:
+    fail("'providers.ollama.models' must be a non-empty map of {name, modelID, limit.{context,output}}")
+
+def canonicalize(model_id):
+    mid = model_id.split("#", 1)[0] if "#" in model_id else model_id
+    if model_id.startswith("ollama/"):
+        mid = mid[len("ollama/"):]
+    return mid
+
+ids = []
+ctx = 0
+for key, entry in models.items():
+    if not isinstance(entry, dict):
+        fail("model catalog entry '%s' must be an object" % key)
+    mid = entry.get("modelID")
+    if not mid:
+        fail("model catalog entry '%s' is missing 'modelID'" % key)
+    limit = entry.get("limit") or {}
+    ectx = limit.get("context")
+    out = limit.get("output")
+    if not isinstance(ectx, int) or not isinstance(out, int) or ectx <= 0 or out <= 0:
+        fail("model catalog entry '%s' must carry numeric limit.context/limit.output > 0" % key)
+    if ectx < 65536:
+        # codex requires >= 64k context for its agent loop; the catalog models
+        # carry 131072 — a smaller value means a misconfigured catalog entry.
+        fail("model catalog entry '%s' has limit.context %d < 65536 (codex needs >= 64k)" % (key, ectx))
+    ids.append(canonicalize(mid))
+    if not ctx:
+        ctx = ectx
+
+# TOML: model_provider selects the provider table; the provider carries the
+# ollama endpoint + the responses wire (verified against ollama 0.40.21 —
+# /v1/responses is served). The provider id MUST NOT be "ollama" — that is a
+# reserved built-in id in codex (openai/ollama/lmstudio/amazon-bedrock*/gcp
+# cannot be overridden); "ollama-local" is the verified working rename.
+# web_search is disabled: the sandbox firewall is the real egress boundary
+# and codex's built-in search would need the internet.
+# No per-model [models.<id>] tables: the schema only holds
+# [models.new_thread] (and TOML keys with ':' in an unquoted table name are
+# invalid — verified: the config load fails). Model metadata comes from
+# codex's built-in fallback (a benign warning); model_context_window is set
+# from the catalog so the auto-compact threshold matches the real limit.
+lines = [
+    "# Derived from config/opencode.jsonc (providers.ollama) — do not edit by hand.",
+    "# Regenerated at every `ocs rebuild` / door run (build_codex_config_toml).",
+    'model_provider = "ollama-local"',
+    'model = "%s"' % ids[0],
+    'web_search = "disabled"',
+    "model_context_window = %d" % ctx,
+    "",
+    "[model_providers.ollama-local]",
+    'name = "Ollama (sandbox)"',
+    # codex appends /v1 itself (the wire_api "responses" path); the config's
+    # codex-base-url may already carry it (the repo template does) — strip a
+    # trailing /v1 before appending, so the URL is never .../v1/v1.
+    'base_url = "%s/v1"' % (base_url.rstrip("/")[:-3] if base_url.rstrip("/").endswith("/v1") else base_url.rstrip("/")),
+    'wire_api = "responses"',
+    'requires_openai_auth = false',
+]
+
+with open(out_path, "w", encoding="utf-8") as fh:
+    fh.write("\n".join(lines))
+PYEOF
+}
+
+# ---------------------------------------------------------------------------
 # derive_door_config — parse, validate and COMMIT every config-derived
 # artifact from config/opencode-sandbox-config.yaml at DOOR time (the start of
 # every `docker run`), not only at `ocs rebuild`.
@@ -466,6 +637,9 @@ derive_door_config() {
   local policy_file="${stage_dir}/policy.txt"
   local pi_models_json="${stage_dir}/pi-models.json"
   local pi_base_url_file="${stage_dir}/pi-base-url"
+  local codex_config_toml="${stage_dir}/codex-config.toml"
+  local codex_base_url_file="${stage_dir}/codex-base-url"
+  local claude_base_url_file="${stage_dir}/claude-base-url"
   local opencode_port_file="${stage_dir}/opencode-port"
   local cidr_file="${stage_dir}/sandbox-network-cidr.txt"
 
@@ -487,7 +661,7 @@ derive_door_config() {
   local cfg_agent_dns="deny"
   local cfg_cpus="" cfg_memory="" cfg_pids="" cfg_disk="" cfg_timeout="" cfg_model=""
   local cfg_seccomp="on" cfg_landlock="off" cfg_egress_audit="off" cfg_nofile=""
-  local cfg_pi_base_url=""
+  local cfg_pi_base_url="" cfg_codex_base_url="" cfg_claude_base_url=""
 
   local section="" top_key top_value value key line trimmed
   while IFS= read -r line || [[ -n "${line}" ]]; do
@@ -520,6 +694,8 @@ derive_door_config() {
           egress-audit)         cfg_egress_audit="${top_value}" ;;
           nofile)               cfg_nofile="${top_value}" ;;
           pi-base-url)          cfg_pi_base_url="${top_value}" ;;
+          codex-base-url)       cfg_codex_base_url="${top_value}" ;;
+          claude-base-url)      cfg_claude_base_url="${top_value}" ;;
         esac
       fi
       continue
@@ -703,6 +879,63 @@ derive_door_config() {
     # Reuse the SAME host-side transform as the rebuild (single source):
     # catalog -> pi models.json array + injected baseUrl.
     build_pi_models_json "${pi_models_json}" "${cfg_pi_base_url}"
+  fi
+
+  # --- Engine-specific: codex config.toml (derived at door time) -------------
+  if [[ "${cfg_dockerfile}" == "codex-mini" || "${cfg_dockerfile}" == "codex-full" ]]; then
+    if [[ -z "${cfg_codex_base_url}" ]]; then
+      echo "ERROR: 'codex-base-url:' is REQUIRED for codex projects (codex-mini/codex-full) but is empty." >&2
+      exit 1
+    fi
+    if [[ ! "${cfg_codex_base_url}" =~ ^https?://[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}:[1-9][0-9]*(/.*)?$ ]]; then
+      echo "ERROR: 'codex-base-url:' '${cfg_codex_base_url}' is not a valid 'http(s)://ipv4:port' URL." >&2
+      exit 1
+    fi
+    local cex="${cfg_codex_base_url#*://}"
+    cex="${cex%%/*}"
+    if ! grep -qxF -- "${cex}" "${intranet_endpoints}"; then
+      echo "ERROR: 'codex-base-url:' '${cfg_codex_base_url}' points at '${cex}', which is not in 'intranet-endpoints:'." >&2
+      exit 1
+    fi
+    printf '%s\n' "${cfg_codex_base_url}" > "${codex_base_url_file}"
+    chmod u=rw,go= "${codex_base_url_file}"
+    # Same host-side transform as the rebuild (single source): catalog ->
+    # codex config.toml (model_provider + [model_providers.ollama] with
+    # base_url + wire_api="responses").
+    build_codex_config_toml "${codex_config_toml}" "${cfg_codex_base_url}"
+  fi
+
+  # --- Engine-specific: claude base url (env-only engine) --------------------
+  # claude is configured ENTIRELY by env vars (ANTHROPIC_BASE_URL /
+  # ANTHROPIC_AUTH_TOKEN — the entrypoint exports them from the committed
+  # claude-base-url artifact), so no image bake is needed. The artifact is
+  # still derived + validated here so a door never reads a stale/absent value.
+  if [[ "${cfg_dockerfile}" == "claude-mini" || "${cfg_dockerfile}" == "claude-full" ]]; then
+    if [[ -z "${cfg_claude_base_url}" ]]; then
+      echo "ERROR: 'claude-base-url:' is REQUIRED for claude projects (claude-mini/claude-full) but is empty." >&2
+      exit 1
+    fi
+    if [[ ! "${cfg_claude_base_url}" =~ ^https?://[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}:[1-9][0-9]*(/.*)?$ ]]; then
+      echo "ERROR: 'claude-base-url:' '${cfg_claude_base_url}' is not a valid 'http(s)://ipv4:port' URL." >&2
+      exit 1
+    fi
+    local clx="${cfg_claude_base_url#*://}"
+    clx="${clx%%/*}"
+    if ! grep -qxF -- "${clx}" "${intranet_endpoints}"; then
+      echo "ERROR: 'claude-base-url:' '${cfg_claude_base_url}' points at '${clx}', which is not in 'intranet-endpoints:'." >&2
+      exit 1
+    fi
+    # Claude Code appends /v1/messages to ANTHROPIC_BASE_URL itself — the
+    # artifact must hold the bare origin (http://ip:port), NOT the /v1 suffix
+    # (verified: with /v1 the model call hits .../v1/v1/messages and fails;
+    # without it, .../v1/messages is served). The repo template's
+    # claude-base-url carries /v1 (it is the model-endpoint URL), so strip a
+    # trailing /v1 here. (codex is the opposite: its provider base_url DOES
+    # want /v1 — see build_codex_config_toml.)
+    local cl_base="${cfg_claude_base_url%/}"
+    cl_base="${cl_base%/v1}"
+    printf '%s\n' "${cl_base}" > "${claude_base_url_file}"
+    chmod u=rw,go= "${claude_base_url_file}"
   fi
 
   # --- Commit: atomic rename of every staged artifact into the build dir ----
@@ -1444,6 +1677,24 @@ build_run_flags() {
     # pi models.json — engine-gated (only the pi tails bake /opt/ocs/pi-agent).
     if [[ "$(project_engine)" == "pi" && -f "${_bd}/pi-models.json" ]]; then
       RUN_FLAGS+=(-v "${_bd}/pi-models.json:/opt/ocs/pi-agent/models.json:ro")
+      _live_count=$(( _live_count + 1 ))
+    fi
+    # codex config.toml — engine-gated (only the codex tails bake
+    # /opt/ocs/codex/config.toml). Bound over the dev-user CODEX_HOME path the
+    # entrypoint seeds (see docker/entrypoint.sh), so a catalog/base-url edit
+    # reaches codex on the next door run without `ocs rebuild`.
+    if [[ "$(project_engine)" == "codex" && -f "${_bd}/codex-config.toml" ]]; then
+      RUN_FLAGS+=(-v "${_bd}/codex-config.toml:/home/dev/.codex/config.toml:ro")
+      _live_count=$(( _live_count + 1 ))
+    fi
+    # claude base url — engine-gated (only the claude engine). Bound ro into
+    # the container at /etc/claude-base-url; the entrypoint reads it and
+    # exports ANTHROPIC_BASE_URL / ANTHROPIC_AUTH_TOKEN / ANTHROPIC_API_KEY so
+    # the claude CLI resolves the model against the intranet ollama endpoint
+    # (no image bake — claude is env-only). A catalog/base-url edit reaches
+    # claude on the next door run without `ocs rebuild`.
+    if [[ "$(project_engine)" == "claude" && -f "${_bd}/claude-base-url" ]]; then
+      RUN_FLAGS+=(-v "${_bd}/claude-base-url:/etc/claude-base-url:ro")
       _live_count=$(( _live_count + 1 ))
     fi
     if (( _live_count > 0 )); then

@@ -93,20 +93,32 @@ build_run_flags
 
 # Engine of this project — single source: the `dockerfile:` config key
 # (project_engine() in bin/shared). Docker labels do not survive `FROM`.
+ENGINE="$(project_engine)"
 PI_IMAGE=""
-if [[ "$(project_engine)" == "pi" ]]; then
+CODEX_IMAGE=""
+CLAUDE_IMAGE=""
+if [[ "${ENGINE}" == "pi" ]]; then
   PI_IMAGE="1"
+elif [[ "${ENGINE}" == "codex" ]]; then
+  CODEX_IMAGE="1"
+elif [[ "${ENGINE}" == "claude" ]]; then
+  CLAUDE_IMAGE="1"
 fi
 
 # Per-project overrides from policy.txt (written by ocs-rebuild-container).
 # MODEL:   opencode: the project's `model:` key when set; otherwise the shared
-#          OPENCODE_MODEL constant in bin/shared. pi: the `model:` key is
-#          opencode-only — the pin is the model id in the door-time-derived
-#          models.json (see README "Engine: pi-mini / pi-full").
+#          OPENCODE_MODEL constant in bin/shared. pi/codex/claude: the pin is
+#          the model id resolved from the engine's own config (the door-time-
+#          derived models.json / config.toml / model: key) — see README
+#          "Engine:" sections.
 # TIMEOUT: wall-clock seconds; 0/empty => no limit.
 POLICY_MODEL="$(read_policy model 2>/dev/null || true)"
 if [[ -n "${PI_IMAGE:-}" ]]; then
   MODEL="${OPENCODE_MODEL}"
+elif [[ -n "${CODEX_IMAGE:-}" || -n "${CLAUDE_IMAGE:-}" ]]; then
+  # codex/claude: the `model:` key is the pin (codex: --model; claude: --model
+  # on `claude -p`), falling back to the shared constant like opencode.
+  MODEL="${POLICY_MODEL:-${OPENCODE_MODEL}}"
 else
   MODEL="${POLICY_MODEL:-${OPENCODE_MODEL}}"
 fi
@@ -142,6 +154,26 @@ if [[ -n "${PI_IMAGE}" ]]; then
   # the baked models.json (intranet endpoint, no network). pi is local ollama
   # only — no auth/login.
   OPCODE_CMD="exec pi --provider ollama --model '${MODEL}' --print --no-approve --offline \"\$(cat ${SAFE_PATH})\" < /dev/null"
+elif [[ -n "${CODEX_IMAGE}" ]]; then
+  # codex one-shot door: the codex CLI (baked at /opt/ocs/codex, on PATH via
+  # the entrypoint export). `codex exec` is the non-interactive form; the
+  # ollama provider (config.toml: base_url + wire_api="responses", door-time
+  # derived + live-bound) resolves the model from the intranet endpoint.
+  # -c overrides disable the web search (the sandbox firewall is the real
+  # egress boundary); --dangerously-bypass-approvals-and-sandbox matches the
+  # opencode run form (the container's firewall/caps are the boundary).
+  # TMPDIR=/home/dev/.codex-tmp: codex refuses to create its PATH helper
+  # binaries under /tmp ("Refusing to create helper binaries under temporary
+  # dir") — the writable $HOME tmpfs is the container's designated scratch
+  # space (mode=1777, bounded by --memory like every tmpfs).
+  OPCODE_CMD="exec env TMPDIR=/home/dev/.codex-tmp codex exec --model '${MODEL}' -c 'web_search=\"disabled\"' --dangerously-bypass-approvals-and-sandbox --skip-git-repo-check \"\$(cat ${SAFE_PATH})\" < /dev/null"
+elif [[ -n "${CLAUDE_IMAGE}" ]]; then
+  # claude one-shot door: the claude CLI (baked at /opt/ocs/claude, on PATH via
+  # the entrypoint export). `claude -p` is the non-interactive form; the
+  # endpoint is env-based (ANTHROPIC_BASE_URL / ANTHROPIC_AUTH_TOKEN exported
+  # by the entrypoint from the committed claude-base-url artifact). No /v1
+  # suffix on the base URL — the CLI appends the API path itself.
+  OPCODE_CMD="exec claude -p --model '${MODEL}' --dangerously-skip-permissions \"\$(cat ${SAFE_PATH})\" < /dev/null"
 else
   # opencode one-shot door: pin the model and run with a private server so no
   # opencode daemon outlives this one-shot container.
@@ -156,6 +188,10 @@ NAME="${CONTAINER_NAME}-run-$$"
 
 if [[ -n "${PI_IMAGE:-}" ]]; then
   echo "Running one-shot pi session (model: ${MODEL}) ..."
+elif [[ -n "${CODEX_IMAGE:-}" ]]; then
+  echo "Running one-shot codex session (model: ${MODEL}) ..."
+elif [[ -n "${CLAUDE_IMAGE:-}" ]]; then
+  echo "Running one-shot claude session (model: ${MODEL}) ..."
 else
   echo "Running one-shot opencode session (model: ${MODEL}) ..."
 fi

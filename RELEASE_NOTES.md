@@ -24,6 +24,46 @@ GitHub release tags.
 
 ---
 
+## v0.22 — two more engines: Codex + Claude Code (four co-equal engines)
+
+**Highlights**
+
+- **Codex is now a first-class engine** (`dockerfile: codex-mini` / `codex-full`): its own precompiled bases (`ocs-codex-minimal` / `ocs-codex-full` — Node 24.22.3 + the pinned Codex CLI `@openai/codex@0.174.0`), its own doors (`ocs run` → `codex exec …`, `ocs tui` → the codex TUI), and its own derived per-project `config.toml` (the first catalog model + `model_context_window` + the `ollama-local` provider block, `wire_api = "responses"` — door-time derived, ro-bound, seeded into the writable `$CODEX_HOME` by the entrypoint). `ocs run smoke-codex` → PONG; `ocs test smoke-codex` fully green (28 passed, 0 failed, 2 skipped).
+- **Claude Code is now a first-class engine** (`dockerfile: claude-mini` / `claude-full`): its own bases (`ocs-claude-minimal` / `ocs-claude-full` — Node 24.22.3 + the pinned Claude Code CLI `@anthropic-ai/claude-code@2.1.337`, installed with `--ignore-scripts` + a manual `install.cjs` run since npm 11.19.1 blocks lifecycle scripts), env-var driven at run time (`ANTHROPIC_BASE_URL` = the **bare origin** from the `claude-base-url:` artifact — **without** `/v1`; the Claude app appends `/v1/messages` itself; `ANTHROPIC_AUTH_TOKEN=ollama`). `ocs run smoke-claude` → PONG; `ocs test smoke-claude` green (26 passed, 0 failed, 4 skipped).
+- **Engine selection is still single-sourced**: `project_engine()` in `bin/shared` maps the `dockerfile:` key (`pi-mini`/`pi-full` → pi, `codex-mini`/`codex-full` → codex, `claude-mini`/`claude-full` → claude, else opencode) — it drives the `ocs run` / `ocs tui` doors, the `ocs test` engine base (`OCS_TEST_BASE_IMAGE`), and the rebuild dispatch. The new `codex-base-url:` / `claude-base-url:` config keys are validated at rebuild + door time (host:port must be in `intranet-endpoints:`); the rebuild stages the engine-specific artifacts (codex `config.toml`, claude base-url) with inert stubs for non-engine projects.
+- **Neither engine has a server mode** → `ocs web` / `ocs web-auth` / `ocs start` / `ocs terminal` / `ocs plan` carry the pi-style engine guards for codex/claude projects (same treatment as pi).
+- **Test suite grew to cover both engines**: case 08 (AI red-team) drives `codex exec` / `claude -p` on the matching projects; case 30 (model pin) gained the codex branch (config.toml pins/provider/wire_api/context-window + catalog cross-check) and the claude branch (base-url artifact shape). `TEST_API` 17→18 (the `Dockerfile.test` COPYs for `codex-config.toml` / `claude-base-url` are unconditional — the rebuild stages them for every project; the codex-config.toml COPY is chowned/chmod 0644 unconditionally so non-codex test images never ship a root-owned 0600 stub that breaks the entrypoint's dev `cp`).
+- **Base-chain bumps**: `OCS_BASE_API` 16→17 (ten base Dockerfiles now); new per-engine label sets — `ocs-codex-{uid,gid,deps}` (`OCS_CODEX_BASE_DEPS` = `node@v24.22.3,@openai/codex@0.174.0`) and `ocs-claude-{uid,gid,deps}` (`OCS_CLAUDE_BASE_DEPS` = `node@v24.22.3,@anthropic-ai/claude-code@2.1.337,manual-install.cjs-v2`), the `*-full` variants stamping `ocs-<engine>-upstream-api == OCS_BASE_API` — the pi chain's pattern, so a neutral-chain bump re-bakes them.
+
+### Breaking changes
+
+- **Codex provider id**: never name a model provider `ollama` — codex 0.174.0 reserves the built-in ids (`openai`, `ollama`, `lmstudio`, `amazon-bedrock`, `amazon-bedrock-runtime`, `gcp`) and hard-fails `model_providers` overrides with reserved ids. The derived config uses the renamed id `ollama-local` (non-empty `name` required).
+- **`claude-base-url:` carries the `/v1` model-endpoint URL** (same convention as `pi-base-url:`), but the artifact written for claude is the **stripped bare origin** — both at door-time derivation and rebuild staging (verified: with `/v1` the call hits `.../v1/v1/messages` and fails with "There's an issue with the selected model"). Codex is the opposite: its provider `base_url` DOES carry `/v1` (the transform strips a trailing `/v1` first to avoid `/v1/v1`).
+- **Codex TMPDIR**: every codex invocation sets `TMPDIR=/home/dev/.codex-tmp` — codex refuses PATH helper binaries under `/tmp`; the entrypoint seeds the config into the writable `$CODEX_HOME` (root `chmod 0777` on the bind parent).
+- No changes to existing opencode/pi projects: their doors, bases, and configs are untouched.
+
+### Upgrade steps
+
+- `git pull`
+- For codex/claude projects: set `dockerfile: codex-mini` / `codex-full` / `claude-mini` / `claude-full` in `config/opencode-sandbox-config.yaml`, add the required `codex-base-url:` / `claude-base-url:` key (host:port must be in `intranet-endpoints:`), then `ocs rebuild <name>` — the engine bases build once per host (one-time cost).
+- Verify: `ocs run <codex-or-claude-project>` → the model answers; `ocs test <name>` green.
+
+### Verification
+
+- `shellcheck ocs bin/* bin/shared docker/entrypoint.sh` → clean (`SHELLCHECK-OK`)
+- Live endpoint verification: ollama v0.40.21 at `http://192.168.0.139:11434` serves `/v1/chat/completions`, `/v1/responses`, `/v1/messages` (HTTP 200 for each)
+- Codex end-to-end: `ocs run smoke-codex` → PONG from `ornith-1.5:9b`; `ocs test smoke-codex` → 28 passed, 0 failed, 2 skipped (case 30 codex branch PASS)
+- Claude end-to-end: `ocs run smoke-claude` → PONG (benign "unrecognized model" warning); `ocs test smoke-claude` → 26 passed, 0 failed, 4 skipped; the test image's `/etc/claude-base-url` holds the stripped origin (`http://192.168.0.139:11434`, no `/v1`)
+- All catalog ids work on both engines (`ornith-1.5:9b`, `lfm3:1.7b-q8_0`, `hf.co/...`); the claude "doesn't recognize the model … assumes 1m context" warning is benign
+
+### Release metadata (v0.22)
+
+- **Base:** `86e3142` (v0.21)
+- **Files changed:** 8 new Dockerfiles (`config/codex-minimal.Dockerfile`, `config/codex.Dockerfile`, `config/claude-minimal.Dockerfile`, `config/claude.Dockerfile`, `config/Dockerfile.codex-mini`, `config/Dockerfile.codex-full`, `config/Dockerfile.claude-mini`, `config/Dockerfile.claude-full`), `bin/shared` (`project_engine()` extended, `build_codex_config_toml*()`, `derive_door_config()` codex/claude artifacts, ro-bind gates in `build_run_flags`), `bin/ocs-run` (codex/claude `OPCODE_CMD` branches), `bin/ocs-rebuild-container` (engine staging/validation, `OCS_CODEX_BASE_DEPS`/`OCS_CLAUDE_BASE_DEPS`, profile dispatch, `--build-arg CODEX_BASE_URL`), `bin/ocs-test` (`TEST_API=18`, engine base dispatch), `bin/ocs-interactive` (engine/TUI dispatch), `bin/ocs-init` (engine key injection + firewall allow), `config/Dockerfile.test` (unconditional codex/claude COPYs + chowns), `docker/entrypoint.sh` (codex `$CODEX_HOME` seeding + claude env/PATH block), `bin/ocs-start-container`/`bin/ocs-web`/`bin/ocs-web-auth`/`bin/ocs-terminal` + the plan door (codex/claude guards), `config/opencode-sandbox-config.yaml` (`codex-base-url:`/`claude-base-url:` keys), `test/cases/08-agent-redteam.sh` + `test/cases/30-model-pin.sh` (codex/claude branches), `README.md`, `AGENTS.md`, `config/ARCHITECTURE.md`, `RELEASE_NOTES.md` (this section + header + history table)
+- **Tag (pending):** `RELEASE_V0.22-KIDELO` — tag on the host after the push
+
+---
+
 ## v0.21 — six-image base chain: neutral shared bases + per-engine layers
 
 **Highlights**
@@ -1344,6 +1384,7 @@ install — the container keeps being the only place OpenCode runs.
 
 | Release | Theme | Tag |
 |---|---|---|
+| **v0.22** | **two more engines: Codex + Claude Code** — `dockerfile: codex-mini`/`codex-full` (Node 24.22.3 + `@openai/codex@0.174.0`, door-time-derived `config.toml` with the `ollama-local` provider, `wire_api = "responses"`; `TMPDIR` outside `/tmp`) and `dockerfile: claude-mini`/`claude-full` (Node 24.22.3 + `@anthropic-ai/claude-code@2.1.337` via the manual-install recipe; env-var driven — `ANTHROPIC_BASE_URL` = the bare origin, **no `/v1`**); new `codex-base-url:`/`claude-base-url:` keys; 4 new base images + 4 new profile tails; cases 08/30 cover both engines; `OCS_BASE_API` 16→17, `TEST_API` 17→18; `ocs web`/`start`/`terminal`/`plan` guards for codex/claude | `RELEASE_V0.22-KIDELO` (pending) |
 | **v0.21** | **six-image base chain: neutral shared bases + per-engine layers** — `ocs-base` / `ocs-full` are engine-neutral (no engine CLI); `ocs-opencode-minimal`/`ocs-opencode-full` and `ocs-pi-minimal`/`ocs-pi-full` are the engine floors; pi and opencode share the expensive layers; `ocs-pi-full` no longer inherits the opencode CLI; LSP plugin bake only in `ocs-opencode-full`; `OCS_BASE_API`/`TEST_API` 15→16 + new label scheme (all bases re-bake once) | `RELEASE_V0.21-KIDELO` (pending) |
 | **v0.20** | **config is the source of truth at door time** — `derive_door_config()` re-derives + validates every `opencode-sandbox-config.yaml` parameter on every door and `build_run_flags` binds the fresh artifacts read-only over the image bakes (whitelist/firewall/hardening knobs + pi `models.json`) — a config edit now takes effect on the next door run without `ocs rebuild`; tamper-proof (ro binds over `--read-only` rootfs, 0700 build dir, harness gate `OCS_TEST_CONTAINER=1`); + **`fd-find` baked into `ocs-base-pi-minimal`** (+ the `fd`→`fdfind` symlink, mirroring `ocs-base-full`) — silences pi's `Warning: fd not found. Offline mode enabled, skipping download.` on every door run (pi's tool manager checks `fd`/`rg` on PATH at startup and can never download them offline; `ripgrep` was already baked) + versionless `fd-find` token in `OCS_PI_BASE_DEPS` (pi bases re-bake once) | `RELEASE_V0.20-KIDELO` (pending) |
 | **v0.19** | **`pi-grounded-compaction` removed from both pi bases** — under pi 1.8.0 the extension fails to load (`Cannot find module '@earendil-works/pi-ai/utils/estimate'`, its `pi-ai` peer dep is not resolvable from the extensions' npm scope) and the one-shot door exits 1; the pi bases bake 8 extensions again; `OCS_PI_BASE_DEPS` minus the token (pi bases re-bake once) | `RELEASE_V0.19-KIDELO` (published) |

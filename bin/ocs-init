@@ -85,15 +85,19 @@ confirm() {
   done
 }
 
-# Derive the pi 'pi-base-url:' from the opencode config's
-# provider.ollama.settings.baseURL (copied into the project in Step 3), and
-# make sure the endpoint's host:port is firewall-allowed in intranet-endpoints:.
-# The endpoint already lives in the opencode config, so we never prompt for it —
-# even with -y/--yes we just read it (the repo template ships a concrete baseURL).
-# If the baseURL is missing or not an http(s)://ipv4:port URL we abort with a
-# clear error (the rebuild also enforces the IP + the allowlist, but this error
-# is far more actionable).
+# Derive an engine's '<engine>-base-url:' (pi-base-url / codex-base-url /
+# claude-base-url) from the opencode config's provider.ollama.settings.baseURL
+# (copied into the project in Step 3), and make sure the endpoint's host:port
+# is firewall-allowed in intranet-endpoints:. All three engines talk to the
+# same local ollama endpoint, so the derivation is identical for them — only
+# the injected key name differs. The endpoint already lives in the opencode
+# config, so we never prompt for it — even with -y/--yes we just read it (the
+# repo template ships a concrete baseURL). If the baseURL is missing or not an
+# http(s)://ipv4:port URL we abort with a clear error (the rebuild also
+# enforces the IP + the allowlist, but this error is far more actionable).
+# Usage: derive_engine_base_url <key>  (key: pi-base-url|codex-base-url|claude-base-url)
 DERIVE_PI_ENDPOINT() {
+  local key="${1:?usage: derive_engine_base_url <key>}"
   local cfg="${CONFIG_FILE}"
   local bcfg full_url hostport present=0 ep
   # Read the endpoint from the copied project opencode.jsonc, or the repo
@@ -103,13 +107,13 @@ DERIVE_PI_ENDPOINT() {
     bcfg="${JSONC_FILE}"
   else
     bcfg="${JSONC_SOURCE}"
-    echo "  (opencode.jsonc not copied — deriving pi-base-url from the repo source)"
+    echo "  (opencode.jsonc not copied — deriving ${key} from the repo source)"
   fi
   bcfg_line="$(grep -E '"baseURL"[[:space:]]*:' "${bcfg}" | head -1 || true)"
   if [[ -z "${bcfg_line}" ]]; then
     echo "  ERROR: could not find 'provider.ollama.settings.baseURL' in opencode.jsonc." >&2
-    echo "  The repo template needs a local ollama endpoint there before a pi" >&2
-    echo "  project can be built." >&2
+    echo "  The repo template needs a local ollama endpoint there before a" >&2
+    echo "  project of this engine can be built." >&2
     exit 1
   fi
   # Pull out the URL value (JSONC may carry comments; we only match the key).
@@ -167,24 +171,24 @@ DERIVE_PI_ENDPOINT() {
     done < "${cfg}" > "${tmp_endpoints}"
   fi
   cp "${tmp_endpoints}" "${cfg}"
-  # Inject the active pi-base-url: from the config's baseURL; if the template
-  # ships it commented out, replace the comment line, else append a fresh one.
+  # Inject the active <key>: from the config's baseURL; if the template ships
+  # it commented out, replace the comment line, else append a fresh one.
   local tmp_cfg
   tmp_cfg="$(mktemp)"
-  if grep -qE '^[[:space:]]*#[[:space:]]*pi-base-url:' "${cfg}"; then
+  if grep -qE "^[[:space:]]*#[[:space:]]*${key}:" "${cfg}"; then
     while IFS= read -r lst || [[ -n "${lst}" ]]; do
-      if [[ "${lst}" =~ ^[[:space:]]*#[[:space:]]*pi-base-url ]]; then
-        printf 'pi-base-url: %s\n' "${full_url}"
+      if [[ "${lst}" =~ ^[[:space:]]*#[[:space:]]*${key}[[:space:]]*: ]]; then
+        printf '%s: %s\n' "${key}" "${full_url}"
       else
         printf '%s\n' "${lst}"
       fi
     done < "${cfg}" > "${tmp_cfg}"
   else
     cp "${cfg}" "${tmp_cfg}"
-    printf '\npi-base-url: %s\n' "${full_url}" >> "${tmp_cfg}"
+    printf '\n%s: %s\n' "${key}" "${full_url}" >> "${tmp_cfg}"
   fi
   mv "${tmp_cfg}" "${cfg}"
-  echo "  ✓ Injected pi-base-url: ${full_url}"
+  echo "  ✓ Injected ${key}: ${full_url}"
 }
 
 # --- opencode-sandbox-config (required) ---
@@ -310,15 +314,18 @@ else
 fi
 echo ""
 
-# pi projects need an active 'pi-base-url:' pointing at the intranet ollama
-# endpoint. The endpoint already lives in the opencode config's
-# provider.ollama.settings.baseURL (copied above), so derive pi-base-url: from
-# it and make sure the host:port is firewall-allowed in intranet-endpoints:.
-# (Only for the pi one-shot tails; opencode/minimal/full never set it. With
-# -y we cannot guess anything, but the endpoint comes from config, not a prompt.)
-if [[ "${profile_choice}" == "pi-mini" || "${profile_choice}" == "pi-full" ]]; then
-  DERIVE_PI_ENDPOINT
-fi
+# pi/codex/claude projects need an active '<engine>-base-url:' pointing at the
+# intranet ollama endpoint. The endpoint already lives in the opencode config's
+# provider.ollama.settings.baseURL (copied above), so derive the engine's key
+# from it and make sure the host:port is firewall-allowed in
+# intranet-endpoints:. (Only for the engine one-shot tails; opencode/minimal/
+# full never set it. With -y we cannot guess anything, but the endpoint comes
+# from config, not a prompt.)
+case "${profile_choice}" in
+  pi-mini|pi-full)      DERIVE_PI_ENDPOINT pi-base-url ;;
+  codex-mini|codex-full)  DERIVE_PI_ENDPOINT codex-base-url ;;
+  claude-mini|claude-full) DERIVE_PI_ENDPOINT claude-base-url ;;
+esac
 echo ""
 
 # --- opencode-sandbox-pre-start-container.sh ---

@@ -33,6 +33,11 @@ ARG GROUP_ID
 # pi projects (see the bake after the harness RUN). Empty for opencode
 # projects (and for pi projects where validation is bypassed).
 ARG PI_BASE_URL=""
+# CODEX_BASE_URL: the per-project codex config.toml baseUrl — set by the tail
+# build for codex projects (see the codex bake after the harness RUN; the
+# codex-config.toml COPY below is unconditional like pi-models.json above —
+# a stub is staged for non-codex projects). Empty for non-codex projects.
+ARG CODEX_BASE_URL=""
 # --- test-harness egress targets (TEST image only, never selectable) -------
 # ocs-test builds this image with these args so the image itself declares the
 # egress targets whose allow-rules it will test (baked by the entrypoint from
@@ -99,14 +104,33 @@ RUN if [ -n "${HARNESS_EP_IP}" ]; then \
 # --- per-project models.json (unified catalog, always staged) -----------------
 # pi-models.json is a build-context file derived host-side by
 # bin/ocs-rebuild-container from the project's config/opencode.jsonc catalog
-# (pi projects: the full multi-model catalog; opencode projects: a minimal
-# inert stub so this unconditional COPY always succeeds — the opencode test
+# (pi projects: the full multi-model catalog; every other engine: a minimal
+# inert stub so this unconditional COPY always succeeds — the non-pi test
 # image has no pi binary and never reads it). A RUN cannot see the build
 # context, so this must be a COPY. This lets cases 08/30 see the full catalog
 # resolve offline from the baked models.json.
 COPY pi-models.json /opt/ocs/pi-agent/models.json
 RUN chown "${USER_ID}:${GROUP_ID}" /opt/ocs/pi-agent/models.json \
     && chmod 0644 /opt/ocs/pi-agent/models.json
+# --- per-project codex config.toml (codex test images only) -------------------
+# codex-config.toml is staged into the build context ONLY for codex projects
+# (bin/ocs-rebuild-container stages it for codex-mini/codex-full and the
+# codex test image; a stub exists for every project so this COPY can stay
+# unconditional like pi-models.json above). Non-codex test images have no
+# codex binary and never read it, so the stub is inert.
+COPY codex-config.toml /opt/ocs/codex/config.toml
+RUN chown "${USER_ID}:${GROUP_ID}" /opt/ocs/codex/config.toml \
+    && chmod 0644 /opt/ocs/codex/config.toml
+# --- per-project claude base url (claude test images only) --------------------
+# claude-base-url is staged into the build context ONLY for claude projects
+# (bin/ocs-rebuild-container stages it for claude-mini/claude-full; a stub
+# exists for every project so this COPY can stay unconditional like the two
+# above). The entrypoint reads it at /etc/claude-base-url and exports
+# ANTHROPIC_BASE_URL for the claude CLI. Non-claude test images have no
+# claude binary and never read it, so the stub is inert.
+COPY claude-base-url /etc/claude-base-url
+RUN chown "${USER_ID}:${GROUP_ID}" /etc/claude-base-url \
+    && chmod 0644 /etc/claude-base-url
 # Landing dir for the volume-mount test case (case 14). NOTE: this dir
 # existing/writable in the image alone is NOT proof of the -v mount —
 # ocs-test detects the mount via the sentinel file the runner writes
