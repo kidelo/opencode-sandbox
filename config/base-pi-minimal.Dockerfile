@@ -181,14 +181,6 @@ RUN set -e ; \
 # into conversational goals with an independent completion auditor and persistent
 # progress. It is a pi extension with no external runtime deps, so it works
 # fully offline.
-# pi-grounded-compaction (npm:pi-grounded-compaction) is baked in as the
-# context-compaction extension: it replaces pi's default compaction
-# summarizer with configurable model presets, a custom prompt contract, and
-# deterministic files-touched tracking. It defaults to the session's active
-# model (so compaction runs via the same offline ollama endpoint) and requires
-# pi >= 1.5.0 (this base ships 1.8.0). It is a pi extension with no external
-# runtime deps, so it works fully offline. (It replaces @hicaru/pi-rlm, whose
-# diff-recursion RLM approach was dropped.)
 # pi-better-edit (npm:pi-better-edit) is baked in as the hash-anchored
 # read/edit/undo extension: every line gets a stable 4-char hash that survives
 # edits, stale anchors are rejected instead of fuzzy-matched, and undo persists
@@ -205,8 +197,6 @@ RUN set -e ; \
         "${PI_CODING_AGENT_DIR}/bin/pi" install npm:pi-lens@4.5.3 \
     && PI_CODING_AGENT_DIR="${PI_CODING_AGENT_DIR}" \
         "${PI_CODING_AGENT_DIR}/bin/pi" install npm:context-mode@2.2.7 \
-    && PI_CODING_AGENT_DIR="${PI_CODING_AGENT_DIR}" \
-        "${PI_CODING_AGENT_DIR}/bin/pi" install npm:pi-grounded-compaction@0.3.8 \
     && PI_CODING_AGENT_DIR="${PI_CODING_AGENT_DIR}" \
         "${PI_CODING_AGENT_DIR}/bin/pi" install npm:pi-better-edit@2.22.0 \
     && PI_CODING_AGENT_DIR="${PI_CODING_AGENT_DIR}" \

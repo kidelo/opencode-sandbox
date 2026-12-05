@@ -6,7 +6,8 @@ The **living** release document for the `opencode-sandbox` fork.
 release (see AGENTS.md → "Release notes"). When publishing on GitHub: paste
 the newest section into the release body and tag `RELEASE_v<X.Y>-KIDELO`.
 
-Last published GitHub releases: `RELEASE_V0.18-KIDELO` (2026-12-04),
+Last published GitHub releases: `RELEASE_V0.19-KIDELO` (2026-12-04),
+`RELEASE_V0.18-KIDELO` (2026-12-04),
 `RELEASE_V0.17-KIDELO` (2026-11-30),
 `RELEASE_V0.16-KIDELO` (2026-11-30),
 `RELEASE_V0.15-KIDELO` (2026-11-23),
@@ -20,6 +21,40 @@ Last published GitHub releases: `RELEASE_V0.18-KIDELO` (2026-12-04),
 (the latter five all 2026-11-03); v0.7.1 ships in the v0.7.2 push.
 Releases v0.2–v0.6 below are local milestones shipped in the repo without
 GitHub release tags.
+
+---
+
+## v0.19 — remove `pi-grounded-compaction` from both pi bases (broken extension load under pi 1.8.0)
+
+**Highlights**
+
+- **`pi-grounded-compaction` 0.3.8 removed from both pi bases.** The v0.18 host-side verification caught it: under pi 1.8.0 the extension **fails to load** — `Cannot find module '@earendil-works/pi-ai/utils/estimate'`. It peer-depends on `@earendil-works/pi-ai >= 1.1.0`, but pi 1.8.0 carries `pi-ai` inside `@earendil-works/pi-coding-agent` and does not expose it as a standalone resolvable from the extensions' `npm/node_modules` scope, so the import cannot resolve. This was a **hard** error, not a warning: every pi invocation prints the load failure, and the one-shot door (`pi --provider ollama --print --no-approve --offline … < /dev/null` — case 08's exact command) **exits 1**. (`pi --list-models` still listed the catalog but on stderr with the failure.)
+- **Removed from the bake chain:** the install line + comment block in `config/base-pi-minimal.Dockerfile` and `config/base-pi.Dockerfile`, and the `pi-grounded-compaction@0.3.8` token from `OCS_PI_BASE_DEPS` in `bin/ocs-rebuild-container` (the string is the pi-base reuse label, so the change itself re-bakes the pi bases once on the next `ocs rebuild` — no extra marker needed). The pi bases now bake 8 extensions: `pi-subagents` 0.90.0, `pi-lens` 4.5.3, `context-mode` 2.2.7, `pi-better-edit` 2.22.0, `@dietrichgebert/ponytail` 5.3.3, `@juicesharp/rpiv-todo` 2.16.0, `@juicesharp/rpiv-ask-user-question` 2.16.0, `pi-goal-x` 0.35.6.
+- **No feature loss:** pi's built-in default compaction summarizer is active again (the extension had only *replaced* it — v0.18's honest-substitution note applies to the replacement, and the replacement is gone now).
+- **Docs synced:** the context-compaction bullets + version markers out of `AGENTS.md` / `README.md` (the v0.18 history section above keeps its original wording).
+
+### Breaking changes
+
+None for this repo's usage. The one user-visible change: pi projects lose the `pi-grounded-compaction` custom compaction presets (they were unreachable — the extension never loaded); pi's default compaction applies.
+
+### Upgrade steps
+
+- `git pull`
+- `ocs rebuild <pi-project>` — `ocs-base-pi-minimal` / `ocs-base-pi` re-bake once (`OCS_PI_BASE_DEPS` string change). OpenCode bases are untouched.
+- Verify: `pi --version` → 1.8.0, a one-shot `pi --provider ollama --model <id> --print --no-approve --offline "…" < /dev/null` **exits 0** with no "Failed to load extension" on stderr, `pi --list-models` → the full catalog, `ocs test` green (case 08 is the one-shot door, case 30 the catalog).
+
+### Verification
+
+- `shellcheck ocs bin/* bin/shared docker/entrypoint.sh` → clean; `bash -n` on `bin/ocs-rebuild-container` → OK
+- `pi-grounded-compaction` invariant: the name appears only in `RELEASE_NOTES.md` history (v0.18 section + this section) — never in `bin/`, `config/`, `AGENTS.md`, `README.md`, `HOWTO.md`, `docker/`, or `test/`
+- `OCS_PI_BASE_DEPS` tokens match the Dockerfile pins one-for-one (8 extensions + versionless `ripgrep` / `pi-subagents-run-split` markers)
+- Host-side (2026-12-04): rebuilt `ocs-base-pi-minimal` on a warm host — the pre-removal bake reproduced the load failure exactly (one-shot exit 1); post-removal bake + one-shot re-verification in this push.
+
+### Release metadata (v0.19)
+
+- **Base:** `7941147` (v0.18)
+- **Files changed:** `bin/ocs-rebuild-container` (`OCS_PI_BASE_DEPS` minus `pi-grounded-compaction@0.3.8`), `config/base-pi-minimal.Dockerfile` + `config/base-pi.Dockerfile` (install line + comment block removed), `AGENTS.md` (inline deps list + context-compaction bullet), `README.md` (seed-tree plugin list, context-compaction bullet, version markers), `RELEASE_NOTES.md` (this section + header + history tables)
+- **Tag (published):** `RELEASE_V0.19-KIDELO` (2026-12-04)
 
 ---
 
@@ -1239,7 +1274,8 @@ install — the container keeps being the only place OpenCode runs.
 
 | Release | Theme | Tag |
 |---|---|---|
-| **v0.18** | **OpenCode CLI 2.3.2 → 2.4.4** + **pi stack 1.4.0 → 1.8.0** (`pi-subagents` 0.90.0, `pi-lens` 4.5.3, `context-mode` 2.2.7 **now pinned**, `pi-better-edit` 2.22.0, `rpiv-todo`/`rpiv-ask-user-question` 2.16.0, `pi-goal-x` 0.35.6) + **`@hicaru/pi-rlm` → `pi-grounded-compaction` 0.3.8** (context compaction, not the diff-recursion RLM) + `OCS_BASE_API` 14→15 + `TEST_API` 14→15 + `OCS_PI_BASE_DEPS` full-stack bump + `lifelines` label-marker → `pi-subagents-run-split` | `RELEASE_V0.18-KIDELO` (published) |
+| **v0.19** | **`pi-grounded-compaction` removed from both pi bases** — under pi 1.8.0 the extension fails to load (`Cannot find module '@earendil-works/pi-ai/utils/estimate'`, its `pi-ai` peer dep is not resolvable from the extensions' npm scope) and the one-shot door exits 1; the pi bases bake 8 extensions again; `OCS_PI_BASE_DEPS` minus the token (pi bases re-bake once) | `RELEASE_V0.19-KIDELO` (published) |
+| **v0.18** | **OpenCode CLI 2.3.2 → 2.4.4** + **pi stack 1.4.0 → 1.8.0** (`pi-subagents` 0.90.0, `pi-lens` 4.5.3, `context-mode` 2.2.7 **now pinned**, `pi-better-edit` 2.22.0, `rpiv-todo`/`rpiv-ask-user-question` 2.16.0, `pi-goal-x` 0.35.6) + **`@hicaru/pi-rlm` → `pi-grounded-compaction` 0.3.8** (context compaction, not the diff-recursion RLM) + `OCS_BASE_API` 14→15 + `TEST_API` 14→15 + `OCS_PI_BASE_DEPS` full-stack bump + `lifelines` label-marker → `pi-subagents-run-split` | `RELEASE_V0.18-KIDELO` (published; the `pi-grounded-compaction` bake failed to load under pi 1.8.0 — removed in v0.19) |
 | **v0.17** | fix `full` image `lifelines` package name (`python-livelines` → `lifelines`) + `OCS_BASE_API` 13→14 staleness guard | `RELEASE_V0.17-KIDELO` (published) |
 | **v0.16** | swuid/setuid & env-var fix (#9b) + split chained pi-subagents `RUN` | `RELEASE_V0.16-KIDELO` (released-with-defect — `lifelines` name + `OCS_BASE_API` fixed in v0.17) |
 | **v0.15** | **four more pi extensions baked into both pi bases** — `@dietrichgebert/ponytail` 5.3.3 (lazy-senior-dev code reviewer), `@juicesharp/rpiv-todo` 2.15.0 (live todo overlay), `@juicesharp/rpiv-ask-user-question` 2.15.0 (typed questionnaire with fixed options), `pi-goal-x` 0.34.1 (conversational goal planner); each a pi extension with no external runtime deps so it works fully offline; `OCS_PI_BASE_DEPS` bumped (cache invalidation) | `RELEASE_V0.15-KIDELO` (published) |

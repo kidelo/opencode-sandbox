@@ -643,7 +643,7 @@ OPENCODE_BUILD_VERSION="2.4.4"
 # not a package name — do not reuse a real package token here; `lifelines`
 # is a pip package in the opencode base-full chain (config/base-full.Dockerfile),
 # not a pi-bake, so it does not belong in this key.
-OCS_PI_BASE_DEPS="node@v24.22.3,pi@1.8.0,pi-subagents@0.90.0,pi-lens@4.5.3,context-mode@2.2.7,pi-grounded-compaction@0.3.8,pi-better-edit@2.22.0,@dietrichgebert/ponytail@5.3.3,@juicesharp/rpiv-todo@2.16.0,@juicesharp/rpiv-ask-user-question@2.16.0,pi-goal-x@0.35.6,ripgrep,pi-subagents-run-split"
+OCS_PI_BASE_DEPS="node@v24.22.3,pi@1.8.0,pi-subagents@0.90.0,pi-lens@4.5.3,context-mode@2.2.7,pi-better-edit@2.22.0,@dietrichgebert/ponytail@5.3.3,@juicesharp/rpiv-todo@2.16.0,@juicesharp/rpiv-ask-user-question@2.16.0,pi-goal-x@0.35.6,ripgrep,pi-subagents-run-split"
 
 # --- Locales -----------------------------------------------------------------
 # Detect the host's UTF-8-capable locales (`locale -a`) and use them for the
