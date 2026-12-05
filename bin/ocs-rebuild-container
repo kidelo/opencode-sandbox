@@ -643,7 +643,13 @@ OPENCODE_BUILD_VERSION="2.4.4"
 # not a package name — do not reuse a real package token here; `lifelines`
 # is a pip package in the opencode base-full chain (config/base-full.Dockerfile),
 # not a pi-bake, so it does not belong in this key.
-OCS_PI_BASE_DEPS="node@v24.22.3,pi@1.8.0,pi-subagents@0.90.0,pi-lens@4.5.3,context-mode@2.2.7,pi-better-edit@2.22.0,@dietrichgebert/ponytail@5.3.3,@juicesharp/rpiv-todo@2.16.0,@juicesharp/rpiv-ask-user-question@2.16.0,pi-goal-x@0.35.6,ripgrep,pi-subagents-run-split"
+# `fd-find` is a versionless token (like `ripgrep`): the apt package, not an
+# npm pin. It is baked in base-pi-minimal (silences pi's "fd not found. Offline
+# mode enabled, skipping download." startup warning — the container is offline
+# so pi's tool manager can never download it) and already present via
+# ocs-base-full in the pi-full chain; the token invalidates warm-host pi-base
+# caches so the bake lands.
+OCS_PI_BASE_DEPS="node@v24.22.3,pi@1.8.0,pi-subagents@0.90.0,pi-lens@4.5.3,context-mode@2.2.7,pi-better-edit@2.22.0,@dietrichgebert/ponytail@5.3.3,@juicesharp/rpiv-todo@2.16.0,@juicesharp/rpiv-ask-user-question@2.16.0,pi-goal-x@0.35.6,ripgrep,fd-find,pi-subagents-run-split"
 
 # --- Locales -----------------------------------------------------------------
 # Detect the host's UTF-8-capable locales (`locale -a`) and use them for the

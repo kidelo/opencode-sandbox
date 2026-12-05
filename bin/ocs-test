@@ -150,6 +150,12 @@ fi
 
 TEST_CONTAINER="${CONTAINER_NAME}-test-$$"
 
+# Harness marker: the test container must NOT get the door-time live config
+# binds (build_run_flags skips derive_door_config + the live ro binds for it) —
+# it runs on the image-baked allow-lists (Dockerfile.test injects the derived
+# harness EP/host ports via build args), so cases 15/16 keep their endpoints.
+export OCS_TEST_CONTAINER=1
+
 build_run_flags
 
 # ---------------------------------------------------------------------------

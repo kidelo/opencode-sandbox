@@ -24,6 +24,41 @@ GitHub release tags.
 
 ---
 
+## v0.20 — config is the source of truth at door time + bake `fd-find` into the pi bases
+
+**Highlights**
+
+- **Config-derived artifacts are now re-derived and applied at DOOR time, not just at `ocs rebuild`.** Every door (`ocs start` / `tui` / `run` / `test`) calls the new `derive_door_config()` in `bin/shared` before assembling the run flags: it parses + validates every `opencode-sandbox-config.yaml` parameter and atomically re-commits the derived artifacts into `.sandbox/build/`. `build_run_flags` then binds the freshly committed artifacts **read-only over the image bakes** (`/etc/squid/squid.conf`, `/etc/squid/squid-whitelist.txt`, `/etc/host-ports.txt`, `/etc/intranet-endpoints.txt`, `/etc/agent-dns`, `/etc/landlock`, `/etc/egress-audit`, and — pi only — `/opt/ocs/pi-agent/models.json`). A config edit therefore takes effect on the **next door run** with no `ocs rebuild`.
+- **Why this matters:** previously the whitelist / firewall / hardening knobs / pi model catalog were baked into the image at `ocs rebuild`, so editing `opencode-sandbox-config.yaml` (or the model catalog) did nothing until a rebuild — the opposite of "the config is the source of truth". The pi model-list staleness ("I edited providers but the list didn't change") was the concrete symptom.
+- **Tamper-proof:** the host sources live in `.sandbox/build/` (0700, and masked in-container for the self-hosted repo), the container mounts them `:ro` over a `--read-only` rootfs, and the image bakes stay as the immutable fallback — so the agent can neither modify the live artifacts nor the baseline. The `ocs test` harness containers (`OCS_TEST_CONTAINER=1`) deliberately skip the live binds so the `Dockerfile.test`-baked harness allow-lists survive (cases 15/16).
+- **Engine-neutral by design:** the yaml artifacts (whitelist, host-ports, intranet-endpoints, agent-dns, landlock, egress-audit, env, mounts, policy) are derived identically for every engine; pi is the first consumer of the engine-specific piece (`models.json`). A future engine (goose/codex) only needs its own transform + tail — the door-time wiring does not change.
+- **`fd-find` baked into `ocs-base-pi-minimal`** (apt package + the same `fd`→`fdfind` symlink bake `ocs-base-full` already carries). The pi-full chain already had it via `ocs-base-full` — the gap was only the lean pi base. pi's tool manager checks for `fd`/`rg` on PATH at startup and (offline) can't download them, so every pi door printed `Warning: fd not found. Offline mode enabled, skipping download.` — harmless but noisy. `ripgrep` was already baked; `fd-find` closes the gap. `OCS_PI_BASE_DEPS` gains the versionless `fd-find` token so warm-host pi-base caches re-bake once.
+
+### Breaking changes
+
+None for existing configs. Behavioural change: config edits to `opencode-sandbox-config.yaml` now take effect on the next door run (previously they required `ocs rebuild`). The `ocs test` harness path is unchanged (still uses the image-baked harness allow-lists).
+
+### Upgrade steps
+
+- `git pull`
+- No rebuild needed for the derivation change (it is host-side, applied at every door). The `fd-find` bake does need one re-bake of `ocs-base-pi-minimal` on a pi project (`ocs rebuild <pi-project>` — label change; `ocs-base-full` and the OpenCode bases are untouched).
+- Verify: edit `http-domain-whitelist:` / `intranet-endpoints:` / the model catalog in `config/opencode-sandbox-config.yaml` (or `config/opencode.jsonc`), then run a door **without** `ocs rebuild` — the change is live in the container.
+
+### Verification
+
+- `shellcheck ocs bin/* bin/shared docker/entrypoint.sh` → clean; `bash -n` on `bin/ocs-rebuild-container` → OK
+- Dry-run `build_run_flags` for a pi project → 8 live ro binds (7 engine-agnostic + pi `models.json`); for an opencode project → 7 live ro binds (pi `models.json` correctly skipped); with `OCS_TEST_CONTAINER=1` → no live binds (harness bakes preserved)
+- `derive_door_config` commits atomically (staging dir → `mv` into `.sandbox/build/`); a validation failure leaves the previous committed set intact
+- Post-rebuild: one-shot pi door → no "fd not found" line on stderr; `ocs test` green
+
+### Release metadata (v0.20)
+
+- **Base:** `c33d0cf` (v0.19)
+- **Files changed:** `bin/shared` (`derive_door_config` + `commit_door_staging` + the live ro-bind block in `build_run_flags` + the `USER_ID`/`GROUP_ID` fallback in `build_pi_models_json`), `bin/ocs-test` (`OCS_TEST_CONTAINER=1` harness gate), `bin/ocs-rebuild-container` (`OCS_PI_BASE_DEPS` + `fd-find` token), `config/base-pi-minimal.Dockerfile` (`fd-find` + `fd` symlink), `config/ARCHITECTURE.md` (pi catalog now door-time derived), `README.md`, `AGENTS.md`, `RELEASE_NOTES.md` (this section + header + history table)
+- **Tag (pending):** `RELEASE_V0.20-KIDELO` — tag on the host after the push (not yet published)
+
+---
+
 ## v0.19 — remove `pi-grounded-compaction` from both pi bases (broken extension load under pi 1.8.0)
 
 **Highlights**
@@ -1274,6 +1309,7 @@ install — the container keeps being the only place OpenCode runs.
 
 | Release | Theme | Tag |
 |---|---|---|
+| **v0.20** | **config is the source of truth at door time** — `derive_door_config()` re-derives + validates every `opencode-sandbox-config.yaml` parameter on every door and `build_run_flags` binds the fresh artifacts read-only over the image bakes (whitelist/firewall/hardening knobs + pi `models.json`) — a config edit now takes effect on the next door run without `ocs rebuild`; tamper-proof (ro binds over `--read-only` rootfs, 0700 build dir, harness gate `OCS_TEST_CONTAINER=1`); + **`fd-find` baked into `ocs-base-pi-minimal`** (+ the `fd`→`fdfind` symlink, mirroring `ocs-base-full`) — silences pi's `Warning: fd not found. Offline mode enabled, skipping download.` on every door run (pi's tool manager checks `fd`/`rg` on PATH at startup and can never download them offline; `ripgrep` was already baked) + versionless `fd-find` token in `OCS_PI_BASE_DEPS` (pi bases re-bake once) | `RELEASE_V0.20-KIDELO` (pending) |
 | **v0.19** | **`pi-grounded-compaction` removed from both pi bases** — under pi 1.8.0 the extension fails to load (`Cannot find module '@earendil-works/pi-ai/utils/estimate'`, its `pi-ai` peer dep is not resolvable from the extensions' npm scope) and the one-shot door exits 1; the pi bases bake 8 extensions again; `OCS_PI_BASE_DEPS` minus the token (pi bases re-bake once) | `RELEASE_V0.19-KIDELO` (published) |
 | **v0.18** | **OpenCode CLI 2.3.2 → 2.4.4** + **pi stack 1.4.0 → 1.8.0** (`pi-subagents` 0.90.0, `pi-lens` 4.5.3, `context-mode` 2.2.7 **now pinned**, `pi-better-edit` 2.22.0, `rpiv-todo`/`rpiv-ask-user-question` 2.16.0, `pi-goal-x` 0.35.6) + **`@hicaru/pi-rlm` → `pi-grounded-compaction` 0.3.8** (context compaction, not the diff-recursion RLM) + `OCS_BASE_API` 14→15 + `TEST_API` 14→15 + `OCS_PI_BASE_DEPS` full-stack bump + `lifelines` label-marker → `pi-subagents-run-split` | `RELEASE_V0.18-KIDELO` (published; the `pi-grounded-compaction` bake failed to load under pi 1.8.0 — removed in v0.19) |
 | **v0.17** | fix `full` image `lifelines` package name (`python-livelines` → `lifelines`) + `OCS_BASE_API` 13→14 staleness guard | `RELEASE_V0.17-KIDELO` (published) |

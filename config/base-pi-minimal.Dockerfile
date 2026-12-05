@@ -45,7 +45,14 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 # (see base-full); base.Dockerfile itself does not install it, so this is the
 # deliberate divergence of the independent pi-mini base from the shared set.
 # These are the common sandbox-harness packages; pi-mini re-declares nothing
-# else of its own.
+# else of its own. fd-find (binary: fd) is baked in for pi: pi's built-in tool
+# manager looks for `fd`/`fdfind` on PATH at startup and, when missing, prints
+# "fd not found. Offline mode enabled, skipping download." on every door run —
+# the container has no runtime internet, so baking it silences the warning
+# permanently (bookworm's package is fd-find; upstream fd is not packaged).
+# Same fd→fdfind symlink bake as ocs-base-full (base-full.Dockerfile) — pi's
+# tool manager also accepts `fdfind` from PATH, but the symlink keeps
+# `fd ...` muscle-memory invocations working too.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         build-essential \
@@ -53,6 +60,7 @@ RUN apt-get update \
         ca-certificates \
         git \
         ripgrep \
+        fd-find \
         xdg-utils \
         gosu \
         procps \
@@ -65,6 +73,9 @@ RUN apt-get update \
         dnsutils \
         whois \
     && rm -rf /var/lib/apt/lists/*
+RUN if [ -x /usr/bin/fdfind ]; then \
+        ln -sf /usr/bin/fdfind /usr/local/bin/fd; \
+    fi
 
 # --- Locales (host-detected, passed as build args by `ocs rebuild`) ----------
 ARG OCS_LOCALES="C.UTF-8"

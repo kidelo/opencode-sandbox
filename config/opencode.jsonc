@@ -71,7 +71,7 @@
             "output": 8192
           }
         },
-        "qwen3.8-27b": {
+        "hf.co/bartowski/Qwen3.8-27B-GGUF:IQ3_XXS": {
           "name": "Qwen3.8 27B IQ3",
           "modelID": "hf.co/bartowski/Qwen3.8-27B-GGUF:IQ3_XXS",
           "limit": {
@@ -79,6 +79,25 @@
             "output": 16384
           }
         },
+
+        "hf.co/bartowski/Qwen4-35B-A3B-GGUF:Qwen4-35B-A3B-IQ3_XXS.gguf": {
+          "name": "Qwen4 35B IQ3",
+          "modelID": "hf.co/bartowski/Qwen4-35B-A3B-GGUF:Qwen4-35B-A3B-IQ3_XXS.gguf",
+          "limit": {
+            "context": 131072,
+            "output": 16384
+          }
+        },
+
+        "hf.co/bartowski/Qwen4-35B-A3B-GGUF:Qwen4-35B-A3B-IQ2_XS.gguf": {
+          "name": "Qwen4 35B IQ2",
+          "modelID": "hf.co/bartowski/Qwen4-35B-A3B-GGUF:Qwen4-35B-A3B-IQ2_XS.gguf",
+          "limit": {
+            "context": 131072,
+            "output": 16384
+          }
+        },
+
         "gemma4:e4b": {
           "name": "Gemma4 E4B",
           "modelID": "gemma4:e4b",
