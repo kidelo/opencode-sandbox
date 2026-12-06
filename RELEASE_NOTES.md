@@ -29,6 +29,33 @@ GitHub release tags.
 
 ---
 
+## v0.25 — v0.24 review follow-ups (case 30 scanner guard, README claude-pin docs)
+
+**Highlights**
+
+- **Case 30's JSONC scanner got the v0.24 column-0 guard.** The v0.24 fix guarded the three python scanner copies in `bin/shared`, but `test/cases/30-model-pin.sh` carries its own inline copy of the same string-aware comment stripper and still had the un-guarded `comment_at = i - 1` — a catalog with a column-0 `//` comment made case 30's opencode branch fail with a confusing "config catalog is empty (or unparseable JSONC)" (the scanner ate the line; `line[:-1]` kept almost the whole comment). Now `comment_at = i - 1 if i > 0 else 0`, matching `bin/shared`; verified on a fixture with a column-0 comment (catalog parses, all model ids listed).
+- **README.md claude-pin docs synced.** Three spots still described the pre-v0.23 behavior ("claude does not read the catalog at all", "`model:` fallback = the shared `OPENCODE_MODEL` constant") that the v0.24 AGENTS.md sync had corrected only in AGENTS.md: the `ocs run` bullet, the engine table's claude "Model pin source" cell, and the "Model catalog" bullet. All three now describe the actual chain: the `claude-model` artifact (ro-bound at `/etc/claude-model`, door-time derived — the `model:` policy key normalized to a bare ollama id, else the FIRST catalog id via `build_claude_model_id()`), exported as `ANTHROPIC_DEFAULT_OPUS/SONNET/HAIKU_MODEL`; `OPENCODE_MODEL` is the `ocs run` fallback only, never part of the claude pin chain.
+
+### Breaking changes
+
+None — a test-case edge-case fix + doc sync; no runtime behavior changes.
+
+### Upgrade steps
+
+- `git pull`; nothing else. The next `ocs test` run picks up the guarded scanner.
+
+### Verification
+
+- `shellcheck ocs bin/* bin/shared docker/entrypoint.sh test/cases/30-model-pin.sh` → clean
+- The case-30 scanner guard verified on a fixture with a column-0 `//` comment (previously: unparseable → "catalog is empty"; now: parses, catalog ids listed)
+
+### Release metadata (v0.25)
+
+- **Base:** `615074d` (v0.24 bookkeeping)
+- **Files changed:** `test/cases/30-model-pin.sh` (column-0 comment guard), `README.md` (claude-pin docs ×3), `RELEASE_NOTES.md` (this section)
+
+---
+
 ## v0.24 — code-review fixes for v0.23 (case 31 false-PASS, model-id canonicalization)
 
 **Highlights**
@@ -1461,6 +1488,7 @@ install — the container keeps being the only place OpenCode runs.
 
 | Release | Theme | Tag |
 |---|---|---|
+| **v0.25** | **v0.24 review follow-ups** — case 30's inline JSONC scanner got the column-0 comment guard (the v0.24 fix covered only the three `bin/shared` copies; a catalog with a column-0 `//` comment made case 30 fail with a false "catalog is empty"); README.md's three stale claude-pin descriptions synced to the v0.23 behavior (the `claude-model` artifact — the `model:` key normalized to a bare ollama id, else the first catalog id; `OPENCODE_MODEL` is the `ocs run` fallback only) | — |
 | **v0.24** | **code-review fixes for v0.23** — case 31's "model served" check was a substring grep that ollama's error body (which echoes the requested model id) satisfied → false PASS; now a structural `jq` check (`.error == null and .choices[0].message != null`, reasoning-model safe); `canonicalize_ollama_id()` stripped at the first `/` and mangled slash-containing ids (`hf.co/…` → `bartowski/…`) → strips only a leading `ollama/`; `ocs run` codex/claude `--model` pin normalized through it (door flag and `claude-model` artifact can no longer disagree); the JSONC comment scanner's column-0 `//` edge (`comment_at = -1` → invalid JSON) guarded in all three copies; AGENTS.md claude fallback descriptions synced | `RELEASE_V0.24-KIDELO` (published) |
 | **v0.23** | **three bugfixes + the model swap + case 31** — (a) profiles now carry the engine prefix (`minimal`→`opencode-minimal`, `full`→`opencode-full`, legacy aliases kept; `ocs-full`→`ocs-opencode-base`); (b) codex TUI/run `--no-daemon` fix (the app-server daemon state hit the bounded tmpfs → "No space left on device (os error 28)"); (c) claude→ollama fix — the `claude-model` artifact + `ANTHROPIC_DEFAULT_OPUS/SONNET/HAIKU_MODEL` aliases + `CLAUDE_CODE_MAX_CONTEXT_TOKENS=64000` (claude actually talks ollama now); the default model swapped to `hf.co/bartowski/Qwen4-35B-A3B-GGUF:Qwen4-35B-A3B-IQ3_XXS.gguf` (resolved at door time from the project catalog, no static model in the images); opencode `-m` provider-qualified (`ollama/` prefix); new case 31 (ollama connection + catalog model served via `/v1/chat/completions`) + the pi test-image staging fix (the `codex-config.toml`/`claude-base-url`/`claude-model` stubs are now staged for **every** project, profile-name-guarded); `TEST_API` 18→19 | `RELEASE_V0.23-KIDELO` (published) |
 | **v0.22** | **two more engines: Codex + Claude Code** — `dockerfile: codex-mini`/`codex-full` (Node 24.22.3 + `@openai/codex@0.174.0`, door-time-derived `config.toml` with the `ollama-local` provider, `wire_api = "responses"`; `TMPDIR` outside `/tmp`) and `dockerfile: claude-mini`/`claude-full` (Node 24.22.3 + `@anthropic-ai/claude-code@2.1.337` via the manual-install recipe; env-var driven — `ANTHROPIC_BASE_URL` = the bare origin, **no `/v1`**); new `codex-base-url:`/`claude-base-url:` keys; 4 new base images + 4 new profile tails; cases 08/30 cover both engines; `OCS_BASE_API` 16→17, `TEST_API` 17→18; `ocs web`/`start`/`terminal`/`plan` guards for codex/claude | `RELEASE_V0.22-KIDELO` (published) |

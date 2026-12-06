@@ -151,7 +151,7 @@ for line in raw.split("\n"):
             in_str = True
             continue
         if ch == "/" and (i == 0 or line[i - 1] == "/"):
-            comment_at = i - 1
+            comment_at = i - 1 if i > 0 else 0
             break
     cleaned.append(line[:comment_at])
 doc = json.loads("\n".join(cleaned))
