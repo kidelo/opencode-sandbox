@@ -622,7 +622,11 @@ TOML
   echo "  Workspace (single rw dir -> /workspace): ${SANDBOX_WORKSPACE_DIR:-${ROOT_DIR}/workspace}"
   # Policy summary — show the value, or the default (so the user sees what
   # will actually apply when the key is unset in opencode-sandbox-config.yaml).
-   echo "  Policy: cpus=${cfg_cpus:-2.0}, memory=${cfg_memory:-4g}, pids=${cfg_pids:-256}, disk=${cfg_disk:-8g}, timeout=${cfg_timeout:-0}s, model=${cfg_model:-shared}"
+  # model: the project's `model:` policy key when set; otherwise the jsonc
+  # top-level "model" pin (the SINGLE model source since v0.27 — the literal
+  # "shared" default was the old OPENCODE_MODEL-constant wording and no longer
+  # names anything).
+   echo "  Policy: cpus=${cfg_cpus:-2.0}, memory=${cfg_memory:-4g}, pids=${cfg_pids:-256}, disk=${cfg_disk:-8g}, timeout=${cfg_timeout:-0}s, model=${cfg_model:-$(jsonc_model)}"
    echo "  Hardening: seccomp=${cfg_seccomp}, landlock=${cfg_landlock}, egress-audit=${cfg_egress_audit}, nofile=${cfg_nofile:-8192}, sensitive-paths=$(wc -l < "${SENSITIVE_PATHS}") extra"
 else
   echo "  Missing required config file: ${CONFIG_FILE}" >&2
