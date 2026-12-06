@@ -29,6 +29,32 @@ GitHub release tags.
 
 ---
 
+## v0.26 — removed the opencode-only web doors (`ocs web` / `ocs web-auth` / `ocs terminal`)
+
+**Highlights**
+
+- **The three web doors are gone.** `ocs web`, `ocs web-auth`, and `ocs terminal` were opencode-only by construction (pi/codex/claude have no server mode — the doors already hard-refused those engines), and the browser/TUI-attach workflow never fit the one-shot door model. Removed: the `ocs` dispatcher arms + help lines, `bin/ocs-web`, `bin/ocs-web-auth`, `bin/ocs-terminal`; the `ocs-interactive` TTY-error hint no longer points at `ocs-terminal` (it now says `ocs tui <name>`); the entrypoint's `OPENCODE_PASSWORD` comment dropped its `ocs terminal` example. `ocs start` (the web container itself) and `ocs tui`/`run`/`plan`/`test` are untouched — `start` remains the one door that serves the browser UI. README (TOC, `Prerequisites`, the port/timeout bullets, the layout tree, the fork table) and AGENTS.md (surface lists, naming scheme, engine-guard sentence) synced.
+
+### Breaking changes
+
+- `ocs web`, `ocs web-auth`, and `ocs terminal` no longer exist — they now fall through to `ocs: unknown command`. Anyone using the browser UI keeps using `ocs start` + the password file; anyone using the in-container TUI keeps using `ocs tui`.
+
+### Upgrade steps
+
+- `git pull`; nothing else. No image/API bump needed — the removed doors are host-side only, and `Dockerfile.test`/`TEST_API` are untouched.
+
+### Verification
+
+- `shellcheck ocs bin/* bin/shared docker/entrypoint.sh` → clean; no stale references left in `ocs`/`bin/`/README/AGENTS (RELEASE_NOTES history sections intentionally keep their historical mentions)
+- Full `ocs test` suites re-run on all four engines before the removal: opencode 29/0/2, pi 29/0/2, codex 29/0/2, claude 27/0/4 — all green (same as before, the removal is host-side only)
+
+### Release metadata (v0.26)
+
+- **Base:** `c400279` (v0.25)
+- **Files changed:** `ocs` (dispatcher + help), `bin/ocs-web`/`bin/ocs-web-auth`/`bin/ocs-terminal` (deleted), `bin/ocs-interactive` (TTY hint), `docker/entrypoint.sh` (comment), `README.md`, `AGENTS.md`, `RELEASE_NOTES.md` (this section)
+
+---
+
 ## v0.25 — v0.24 review follow-ups (case 30 scanner guard, README claude-pin docs)
 
 **Highlights**
@@ -1488,6 +1514,7 @@ install — the container keeps being the only place OpenCode runs.
 
 | Release | Theme | Tag |
 |---|---|---|
+| **v0.26** | **removed the opencode-only web doors** — `ocs web` / `ocs web-auth` / `ocs terminal` gone (they only ever served opencode projects and the browser-UI workflow never fit the one-shot door model; pi/codex/claude already hard-refused them): dispatcher arms + help, the three `bin/ocs-*` implementations, `ocs-interactive`'s TTY hint, entrypoint comment; README/AGENTS synced; `ocs start` stays as the web container door | — |
 | **v0.25** | **v0.24 review follow-ups** — case 30's inline JSONC scanner got the column-0 comment guard (the v0.24 fix covered only the three `bin/shared` copies; a catalog with a column-0 `//` comment made case 30 fail with a false "catalog is empty"); README.md's three stale claude-pin descriptions synced to the v0.23 behavior (the `claude-model` artifact — the `model:` key normalized to a bare ollama id, else the first catalog id; `OPENCODE_MODEL` is the `ocs run` fallback only) | — |
 | **v0.24** | **code-review fixes for v0.23** — case 31's "model served" check was a substring grep that ollama's error body (which echoes the requested model id) satisfied → false PASS; now a structural `jq` check (`.error == null and .choices[0].message != null`, reasoning-model safe); `canonicalize_ollama_id()` stripped at the first `/` and mangled slash-containing ids (`hf.co/…` → `bartowski/…`) → strips only a leading `ollama/`; `ocs run` codex/claude `--model` pin normalized through it (door flag and `claude-model` artifact can no longer disagree); the JSONC comment scanner's column-0 `//` edge (`comment_at = -1` → invalid JSON) guarded in all three copies; AGENTS.md claude fallback descriptions synced | `RELEASE_V0.24-KIDELO` (published) |
 | **v0.23** | **three bugfixes + the model swap + case 31** — (a) profiles now carry the engine prefix (`minimal`→`opencode-minimal`, `full`→`opencode-full`, legacy aliases kept; `ocs-full`→`ocs-opencode-base`); (b) codex TUI/run `--no-daemon` fix (the app-server daemon state hit the bounded tmpfs → "No space left on device (os error 28)"); (c) claude→ollama fix — the `claude-model` artifact + `ANTHROPIC_DEFAULT_OPUS/SONNET/HAIKU_MODEL` aliases + `CLAUDE_CODE_MAX_CONTEXT_TOKENS=64000` (claude actually talks ollama now); the default model swapped to `hf.co/bartowski/Qwen4-35B-A3B-GGUF:Qwen4-35B-A3B-IQ3_XXS.gguf` (resolved at door time from the project catalog, no static model in the images); opencode `-m` provider-qualified (`ollama/` prefix); new case 31 (ollama connection + catalog model served via `/v1/chat/completions`) + the pi test-image staging fix (the `codex-config.toml`/`claude-base-url`/`claude-model` stubs are now staged for **every** project, profile-name-guarded); `TEST_API` 18→19 | `RELEASE_V0.23-KIDELO` (published) |

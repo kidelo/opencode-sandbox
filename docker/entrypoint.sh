@@ -259,8 +259,8 @@ if [[ -f /opencode-password ]]; then
   export OPENCODE_SERVER_PASSWORD
   # OpenCode 2 auth is role-split: the SERVER reads OPENCODE_SERVER_PASSWORD
   # (above); a CLIENT that connects with --server presents its password via
-  # OPENCODE_PASSWORD. Export both so in-container client commands (e.g. a
-  # `ocs terminal` exec, or a TUI attached to this server) authenticate.
+  # OPENCODE_PASSWORD. Export both so in-container client commands (e.g. an
+  # opencode TUI attached to this server via --server) authenticate.
   OPENCODE_PASSWORD="${OPENCODE_SERVER_PASSWORD}"
   export OPENCODE_PASSWORD
 fi

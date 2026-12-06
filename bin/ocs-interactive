@@ -478,7 +478,7 @@ OPCODE_CMD="${OC_TUI}"
 
 if ! tty -s 2>/dev/null; then
   echo "ocs-interactive needs a TTY (it starts the interactive terminal — the opencode TUI, or the pi/codex/claude session for those engines)." >&2
-  echo "Attach to a running web session with: ${SANDBOX_HOME}/bin/ocs-terminal" >&2
+  echo "Interactive doors: ocs tui <name> (one-shot or --detach)." >&2
   exit 1
 fi
 

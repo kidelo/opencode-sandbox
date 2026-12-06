@@ -17,9 +17,6 @@ set -euo pipefail
 #   ocs run <name> <prompt> [args]   One-shot 'opencode run' (prompt file or inline string)
 #   ocs plan [name] <prompt> [args]  Plan-mode one-shot: the run door pinned to
 #                                    OpenCode's read-only Plan agent
-#   ocs web <name>           Open the web UI in the browser
-#   ocs web-auth <name>      Open the web UI with a pre-authenticated URL
-#   ocs terminal <name>      Attach an opencode session to the running web container
 #   ocs test <name>          Security suite (own one-shot container)
 #   ocs list                 List sandbox projects
 #   ocs status [name]        List sandbox containers on this host (or for one project)
@@ -67,9 +64,6 @@ commands:
   plan [name] <prompt> [args]  Plan-mode one-shot: the run door pinned to
                        OpenCode's read-only Plan agent (explores & plans,
                        does not edit project files)
-  web <name>       Open the web UI in the browser
-  web-auth <name>  Open the web UI in the browser with pre-authenticated basic-auth URL
-  terminal <name>  Attach an in-container TUI (docker exec) to the running web container
   test <name>      Run the security test suite (starts its own one-shot container)
   list             List sandbox projects (./sandboxes/)
   status [name]    List sandbox containers on this host (all, or for one project)
@@ -369,16 +363,14 @@ case "${cmd}" in
     echo "ocs: 'ocs logs' needs a project — pass a name ('ocs logs <name>'), or run from inside a sandbox project ('ocs list' shows names)." >&2
     exit 1
     ;;
-  rebuild|rebuild-container|start|start-container|web|web-auth|terminal|test|clean|clear)
+  rebuild|rebuild-container|start|start-container|test|clean|clear)
     PROJ_DIR="$(resolve_project "${1:-}" "${cmd}")"
     [[ $# -gt 0 ]] && shift
     cd "${PROJ_DIR}"
     case "${cmd}" in
       rebuild|rebuild-container)   exec "${BIN_DIR}/ocs-rebuild-container" "$@" ;;
       start|start-container)       exec "${BIN_DIR}/ocs-start-container" "$@" ;;
-      web)                         exec "${BIN_DIR}/ocs-web" "$@" ;;
-      web-auth)                    exec "${BIN_DIR}/ocs-web-auth" "$@" ;;
-      terminal)                    exec "${BIN_DIR}/ocs-terminal" "$@" ;;
+
       test)                        exec "${BIN_DIR}/ocs-test" "$@" ;;
       clean|clear)                 exec "${BIN_DIR}/ocs-clean" ;;
     esac

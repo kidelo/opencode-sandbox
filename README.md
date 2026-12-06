@@ -46,8 +46,8 @@ The container is based on Debian (python:3.13-slim-bookworm). All software — O
 - [Installation](#installation)
 - [Project setup](#project-setup)
 - [Commands](#commands)
-  - [`ocs init`](#ocs-init-name) · [`ocs rebuild`](#ocs-rebuild-name) · [`ocs start`](#ocs-start-name) · [`ocs web`](#ocs-web-name) · [`ocs web-auth`](#ocs-web-auth-name)
-   - [`ocs terminal`](#ocs-terminal-name) · [`ocs tui`](#ocs-tui-name-resume-flags-mode) · [`ocs run`](#ocs-run-name-prompt) · [`ocs plan`](#ocs-plan-name-prompt) · [`ocs test`](#ocs-test-name)
+  - [`ocs init`](#ocs-init-name) · [`ocs rebuild`](#ocs-rebuild-name) · [`ocs start`](#ocs-start-name)
+   - [`ocs tui`](#ocs-tui-name-resume-flags-mode) · [`ocs run`](#ocs-run-name-prompt) · [`ocs plan`](#ocs-plan-name-prompt) · [`ocs test`](#ocs-test-name)
    - [Agent engines (OpenCode + pi + Codex + Claude Code)](#agent-engines-opencode--pi--codex--claude-code)
   - [`ocs clean`](#ocs-clean-name) · [`ocs kill`](#ocs-kill) · [`ocs list`](#ocs-list) · [`ocs status`](#ocs-status-name) · [`ocs logs`](#ocs-logs-name-flags)
 - [Container lifecycle](#container-lifecycle)
@@ -81,7 +81,7 @@ Other combinations will most likely work too — if you try one, please [report 
 
 - A Docker-compatible container runtime (e.g. [Docker](https://docs.docker.com/get-docker/), [Podman](https://podman.io/), [Colima](https://colima.run/))
 
-No host-side opencode install is needed — every door (including `ocs terminal`) runs its OpenCode inside the sandbox container.
+No host-side opencode install is needed — every door runs its OpenCode inside the sandbox container.
 
 ---
 
@@ -178,27 +178,6 @@ Starts the sandbox for the current project. Each invocation creates a fresh cont
 - Mounts any additional directories configured in the `volume-mounts` (read-write) and `read-only-mounts` (read-only) sections of `opencode-sandbox-config.yaml`
 - Exposes OpenCode on `http://127.0.0.1:<opencode-port>` (default: `4096`)
 - Press `Ctrl+C` to stop and remove the container
-
-### `ocs web <name>`
-
-Opens `http://127.0.0.1:<opencode-port>` in your default browser on macOS or Linux.
-
-Use `ocs web-auth <name>` for authentication or authenticate manually in the browser when prompted:
-
-- **Username:** `opencode`
-- **Password:** contents of `<project>/.sandbox/build/opencode-password`
-
-### `ocs web-auth <name>`
-
-Opens the browser with credentials embedded in the URL (basic auth) on macOS or Linux. Use this on first visit to authenticate your browser session.
-
-> **Note:** After authenticating, the page may show a JavaScript error — this is expected. Your session is authenticated; use `ocs web` to open a clean working tab.
-
-### `ocs terminal <name>`
-
-Attaches an OpenCode terminal session to the running web container — **from inside it**. The door `docker exec`s a TUI into the web container pointed at the in-container server (`opencode --server http://127.0.0.1:$OPENCODE_PORT`), so it shares sessions with the browser UI and never requires an opencode install on the host.
-
-The server password is read **inside** the container (root reads `/opencode-password`, `root:root 0600`) and handed to the TUI via the environment — it never appears on the host `ps` command line or in `docker inspect`.
 
 ### `ocs tui [name] [resume-flags] [mode]`
 
@@ -519,7 +498,7 @@ sensitive-paths:        # extra workspace sub-paths to pin read-only
 **`opencode-port`** — HTTP port for the OpenCode server and host clients:
 - Defaults to `4096` when omitted
 - Must be an integer from `1` through `65535`
-- Used by the server inside the container, the host port mapping, `ocs terminal`, `ocs web`, and `ocs web-auth`
+- Used by the server inside the container and the host port mapping
 - Applied at door time: the port is re-derived and re-published on the next door run (no rebuild needed)
 - If two sandboxes on the same host use the same `opencode-port`, the second web container start fails with "port is already allocated" — use distinct `opencode-port` values per project when running several in parallel (or use the one-shot `ocs run` / `ocs tui` modes, which publish no port at all)
 
@@ -607,8 +586,8 @@ Six optional top-level keys tune each sandbox without forking the code. Every ke
 | `model:` | model pin | provider/model id (e.g. `ollama/hf.co/bartowski/Qwen4-35B-A3B-GGUF:Qwen4-35B-A3B-IQ3_XXS.gguf` for opencode; the bare catalog id for pi/codex/claude) | shared `OPENCODE_MODEL` constant in `bin/shared` (currently the first catalog entry — Qwen4) | `ocs run` (pins `-m`); on pi projects the pin is the id from the door-time-derived `models.json` (the key is ignored there) — the TUI model is the `config/opencode.jsonc` pin (OpenCode 2's full TUI has no `--model` flag) / the pi session (derived `models.json`) |
 
 - **`cpus` / `memory` / `pids` / `disk` / `nofile` (resource limits).** These replace the hard-coded DoS-guard defaults for *this project only* and are applied to **every** door of the project, including the one-shot `ocs test` container. `memory` also sets `--memory-swap` to the same value; `disk` caps the size of a **single file** via `RLIMIT_FSIZE` (it is not a total-filesystem quota — the `/tmp` / `/run` / `/var/tmp` / `$HOME` trees are sized tmpfs bounded by `--memory`, and total usage in the rw bind mounts is left to the host user's own quota); `nofile` caps the **number of open file descriptors** a runaway agent can hold (a classic fd-exhaustion DoS); `no-new-privileges` is always applied and is not a policy key. Example: `cpus: 0.5`  `memory: 2g`  `pids: 128`  `disk: 8g`  `nofile: 4096`.
-- **`timeout` (session cap).** Cuts a `ocs tui` / `ocs run` session that runs past *N* seconds. The cap wraps the container start, so it bounds the whole one-shot door; the agent-DNS gate, the NoNewPrivs guard, and the cgroup limits are unaffected. It does **not** apply to `ocs start`/`web` (long-running by design), `ocs terminal`, or `ocs test` (run its own timed suite). `0` (the default) disables the cap.
-- **`model` (model pin).** Pins the model for `ocs run` (explicit `-m`). It overrides the shared `OPENCODE_MODEL` constant in `bin/shared`, which remains the fallback when the key is unset. **Pi note:** on pi projects (`dockerfile: pi-mini`/`pi-full`) this key is not used — the pin is the model id in the door-time-derived `models.json` (see [Engine: pi-mini / pi-full](#engine-pi-mini--pi-full)). **OpenCode 2 note:** the full TUI no longer has a `--model` CLI flag, so `ocs tui` gets its model from the read-only `config/opencode.jsonc` (`model` + `enabled_providers`) — this key is still shown in the TUI banner and must match that pin. `ocs start`/`web` and `ocs test` are governed by the read-only `config/opencode.jsonc`, not this key. The named model must be reachable by the sandbox (on an `intranet-endpoints` entry, or allowed via `http-domain-whitelist`) and its provider must be enabled in `opencode.jsonc`.
+- **`timeout` (session cap).** Cuts a `ocs tui` / `ocs run` session that runs past *N* seconds. The cap wraps the container start, so it bounds the whole one-shot door; the agent-DNS gate, the NoNewPrivs guard, and the cgroup limits are unaffected. It does **not** apply to `ocs start` (long-running by design) or `ocs test` (run its own timed suite). `0` (the default) disables the cap.
+- **`model` (model pin).** Pins the model for `ocs run` (explicit `-m`). It overrides the shared `OPENCODE_MODEL` constant in `bin/shared`, which remains the fallback when the key is unset. **Pi note:** on pi projects (`dockerfile: pi-mini`/`pi-full`) this key is not used — the pin is the model id in the door-time-derived `models.json` (see [Engine: pi-mini / pi-full](#engine-pi-mini--pi-full)). **OpenCode 2 note:** the full TUI no longer has a `--model` CLI flag, so `ocs tui` gets its model from the read-only `config/opencode.jsonc` (`model` + `enabled_providers`) — this key is still shown in the TUI banner and must match that pin. `ocs start` and `ocs test` are governed by the read-only `config/opencode.jsonc`, not this key. The named model must be reachable by the sandbox (on an `intranet-endpoints` entry, or allowed via `http-domain-whitelist`) and its provider must be enabled in `opencode.jsonc`.
 - Changing any of these keys takes effect at the next door run (`derive_door_config` re-commits `policy.txt` from the live yaml); no image rebuild is needed.
 - `ocs test` case 10 still verifies the DoS guard is active — and, when you set `cpus`/`memory`/`pids`/`disk`/`nofile`, it additionally asserts the running container's cgroup values (and `RLIMIT_FSIZE` / `RLIMIT_NOFILE`) match the configured limits exactly.
 
@@ -722,9 +701,6 @@ opencode-sandbox/
 │   ├── ocs-start-container     # Start the web container (opencode serve)
 │   ├── ocs-interactive         # One-shot container with the opencode TUI (no web server; -c/--continue, -s/--session resume an aborted session)
 │   ├── ocs-run                 # One-shot `opencode run` from a markdown prompt file
-│   ├── ocs-terminal            # Attach an in-container TUI to the running web container (docker exec + opencode --server)
-│   ├── ocs-web                 # Open the web UI
-│   ├── ocs-web-auth            # Open the web UI with authentication
 │   ├── ocs-test                # Run the security test suite (starts its own container)
 │   ├── ocs-clean               # Nuclear per-project cleanup (containers + images + network + state)
 │   ├── ocs-kill                # Remove sandbox containers, images, and networks
@@ -830,7 +806,7 @@ This repository is a **fork** of [comsysto/opencode-sandbox](https://github.com/
 
 | Area | Upstream | This fork |
 |---|---|---|
-| **CLI entry point** | One `ocs-*` command per action, all added to `PATH` | **Single `ocs` dispatcher** (`ocs init / rebuild / start / tui / run / web / web-auth / terminal / test / clean (clear alias) / kill`) at the repository root — one command to learn, the `bin/ocs-*` files become internal implementations |
+| **CLI entry point** | One `ocs-*` command per action, all added to `PATH` | **Single `ocs` dispatcher** (`ocs init / rebuild / start / tui / run / test / clean (clear alias) / kill`) at the repository root — one command to learn, the `bin/ocs-*` files become internal implementations |
 | **Project location** | `ocs-init` runs in place (project lives where `pwd` points) | **New projects always land under `./sandboxes/<name>/`** (repo-local; override via `$OPENCODE_SANDBOX_BASE`) so all sandboxes sit in one directory |
 | **Container runtime in image** | (not documented upstream) | **No `docker`/`podman` CLI, no host-socket mount** in any profile — a defense-in-depth removal of the strongest escape vector; security test **06 hard-fails** if any runtime ever re-appears in the image |
 | **Network model** | Containers on the shared default Docker bridge | **Per-sandbox dedicated Docker network** `ocs-net-<SANDBOX_ID>`, isolated in both directions, L2-separated from other host containers **and** from each other |
