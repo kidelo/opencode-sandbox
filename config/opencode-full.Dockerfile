@@ -10,13 +10,13 @@
 # just the per-project tail (squid/firewall config, password, entrypoint)
 # — seconds, not minutes.
 #
-# Chain: ocs-base (neutral harness) <- ocs-full (neutral full toolchain)
+# Chain: ocs-base (neutral harness) <- ocs-opencode-base (neutral full toolchain)
 #        <- ocs-opencode-full <- Dockerfile.full (per-project tail).
 #
 # Why this exists: the opencode CLI download is engine-specific and must not
-# ride along on the pi chain (ocs-full is neutral — see config/full.Dockerfile),
+# ride along on the pi chain (ocs-opencode-base is neutral — see config/opencode-base.Dockerfile),
 # and the community LSP plugin is opencode-specific too. Both live HERE, so
-# ocs-full stays shared and pi-neutral.
+# ocs-opencode-base stays shared and pi-neutral.
 #
 # Rebuilt automatically when OCS_BASE_API changes (bump in
 # bin/ocs-rebuild-container), when OPENCODE_BUILD_VERSION changes, when the
@@ -25,14 +25,14 @@
 # label + LSP_SHA256 arg — see AGENTS.md: OpenCode LSP/Plugin).
 # ==========================================================================
 
-FROM ocs-full
+FROM ocs-opencode-base
 
 ARG USER_ID
 ARG GROUP_ID
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
-# --- opencode CLI (opencode-specific — deliberately NOT in ocs-base/ocs-full) --
+# --- opencode CLI (opencode-specific — deliberately NOT in ocs-base/ocs-opencode-base) --
 # Pinned to a specific release; version-guarded like config/opencode-minimal.
 # Single source: OPENCODE_BUILD_VERSION in bin/ocs-rebuild-container, passed
 # as --build-arg (the Dockerfile default must match).

@@ -5,7 +5,7 @@
 # (config/opencode-full.Dockerfile, created by `ocs rebuild` before this file
 # is built). That base already carries everything expensive: the neutral
 # `ocs-base` harness floor + the opencode CLI + the community LSP plugin
-# (ocs-opencode-full) PLUS the neutral full dev toolchain (`ocs-full`:
+# (ocs-opencode-full) PLUS the neutral full dev toolchain (`ocs-opencode-base`:
 # shellcheck, CSV/OCR/PDF/graphviz/fonts/native-libs apt set + the large
 # `pip` data/office/PDF/OCR/sci stack).
 #
@@ -16,7 +16,7 @@
 # base so the base can be shared by every full-profile project. The build
 # is a matter of seconds, not minutes.
 #
-# Layers: python:3.13-slim-bookworm <- ocs-base <- ocs-full
+# Layers: python:3.13-slim-bookworm <- ocs-base <- ocs-opencode-base
 #          <- ocs-opencode-full <- THIS (tail)
 # ==========================================================================
 

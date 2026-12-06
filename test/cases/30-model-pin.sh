@@ -47,7 +47,7 @@ if [[ -x /opt/ocs/pi-agent/bin/pi ]]; then
   fi
 
   # `pi --list-models` prints a header line + one row per model
-  # ("ollama    ornith-1.5:9b  131.1K   16.4K    no        no") — keep the
+  # ("ollama    hf.co/bartowski/Qwen4-35B-A3B-GGUF:Qwen4-35B-A3B-IQ3_XXS.gguf  ...") — keep the
   # data rows, drop the header and blanks. NOTE: `docker exec -u dev` does NOT
   # inherit the entrypoint's `export PATH=<agent-dir>/bin` (that's a runtime
   # shell env, not image ENV), so the bare `pi` is not on PATH here — use the

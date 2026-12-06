@@ -229,7 +229,7 @@ fi
 # ---------------------------------------------------------------------------
 # Git hook neutralization (H1) — entrypoint half. The other half is the
 # `RUN git config --system core.hooksPath /dev/null` baked into each profile
-# (Dockerfile.minimal/.full/.test) — the image's /etc/gitconfig already sets
+# (Dockerfile.opencode-minimal/.opencode-full/.test) — the image's /etc/gitconfig already sets
 # the in-container hook path to a null sink, so any in-container `git commit`
 # by the agent is a no-op for hook firing. What remains for the entrypoint:
 # (a) a belt-and-braces re-assert in case the bake is removed (best-effort,
@@ -386,6 +386,28 @@ if [[ -f /etc/claude-base-url ]]; then
     export ANTHROPIC_BASE_URL="${_claude_base_url}"
     export ANTHROPIC_AUTH_TOKEN="ollama"
     export ANTHROPIC_API_KEY=""
+    # Model aliases — claude is env-only and has no config file. Without these
+    # it requests Anthropic model names (claude-opus-5-5 / -sonnet / -haiku)
+    # that the ollama endpoint does not serve ("There's an issue with the
+    # selected model"; verified live against ollama 0.40.21). Point ALL THREE
+    # aliases (opus/sonnet/haiku) + the background small-model requests at the
+    # catalog model id so every request resolves against the intranet ollama.
+    # CLAUDE_CODE_MAX_CONTEXT_TOKENS keeps claude from assuming a huge context
+    # and truncating/looping against the catalog's 64k+ window. The id comes
+    # from the door-time derived /etc/claude-model artifact (ro-bind; the image
+    # bake is the fallback for the test harness). Empty artifact (should not
+    # happen — derive/rebuild always write it) => skip the exports silently so
+    # a mis-shipped image still starts.
+    if [[ -f /etc/claude-model ]]; then
+      _claude_model="$(cat /etc/claude-model 2>/dev/null || true)"
+      if [[ -n "${_claude_model}" ]]; then
+        export ANTHROPIC_DEFAULT_OPUS_MODEL="${_claude_model}"
+        export ANTHROPIC_DEFAULT_SONNET_MODEL="${_claude_model}"
+        export ANTHROPIC_DEFAULT_HAIKU_MODEL="${_claude_model}"
+        export CLAUDE_CODE_MAX_CONTEXT_TOKENS=64000
+        echo ">> claude model aliases exported (ANTHROPIC_DEFAULT_*_MODEL=${_claude_model})"
+      fi
+    fi
     # Make the baked claude CLI (installed to /opt/ocs/claude/bin by the base)
     # reachable on PATH for the claude door; harmless for other doors. The
     # marker file only exists for claude projects, so this never runs on

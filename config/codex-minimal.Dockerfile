@@ -16,7 +16,7 @@
 # file adds ONLY the codex-specific layers: the prebuilt Node.js toolchain and
 # the pinned codex CLI.
 # The codex-full chain (`config/codex.Dockerfile`) is the counterpart: it rides
-# on ocs-full (the full toolchain) instead of re-implementing it.
+# on ocs-opencode-base (the full toolchain) instead of re-implementing it.
 #
 # DELIBERATELY INDEPENDENT of the opencode/pi chains: codex needs NO opencode
 # or pi CLI, and ocs-base carries none — so neither does this base.

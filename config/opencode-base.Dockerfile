@@ -1,23 +1,28 @@
 # ==========================================================================
-# full.Dockerfile — precompiled GENERIC "full" base (ocs-full).
+# opencode-base.Dockerfile — precompiled opencode-chain "full" base
+# (ocs-opencode-base).
 #
 # NOT a selectable profile (name does not match the Dockerfile.* glob).
-# `ocs rebuild` builds it into the local image `ocs-full` BEFORE a
-# `full`-chain or `pi-full` profile build, so the expensive full toolchain
-# (the dev apt set + the large pip data/office/PDF/OCR/sci stack) is
-# installed ONCE per host and reused by EVERY full-profile project.
+# `ocs rebuild` builds it into the local image `ocs-opencode-base` BEFORE a
+# `opencode-full`/`pi-full`/`codex-full`/`claude-full` profile build, so the
+# expensive full toolchain (the dev apt set + the large pip
+# data/office/PDF/OCR/sci stack) is installed ONCE per host and reused by
+# EVERY full-profile project of ANY engine.
 #
-# DELIBERATELY ENGINE-NEUTRAL: like ocs-base (config/base.Dockerfile) this
-# base carries NO engine CLI (no opencode, no pi) and NO opencode-specific
-# plugin bake. It is the shared "full toolchain" floor that BOTH full
-# chains stand on:
-#   - ocs-opencode-full (config/opencode-full.Dockerfile) = ocs-full + opencode CLI + LSP plugin
-#   - ocs-pi-full       (config/pi.Dockerfile)             = ocs-full + Node + pi
-# Together ocs-base + ocs-full make the full toolchain a 2-level precompile:
-#   python:3.13-slim-bookworm  <-  ocs-base  <-  ocs-full  <-  engine base  <-  Dockerfile.<profile> (tail)
+# Engine-specific in name only: like ocs-base (config/base.Dockerfile) this
+# base carries NO engine CLI (no opencode, no pi, no codex, no claude) and NO
+# plugin bake. It is the shared "full toolchain" floor that ALL full chains
+# stand on:
+#   - ocs-opencode-full (config/opencode-full.Dockerfile) = ocs-opencode-base + opencode CLI + LSP plugin
+#   - ocs-pi-full       (config/pi.Dockerfile)             = ocs-opencode-base + Node + pi
+#   - ocs-codex-full    (config/codex.Dockerfile)          = ocs-opencode-base + Node + codex
+#   - ocs-claude-full   (config/claude.Dockerfile)         = ocs-opencode-base + Node + claude
+# Together ocs-base + ocs-opencode-base make the full toolchain a 2-level
+# precompile:
+#   python:3.13-slim-bookworm  <-  ocs-base  <-  ocs-opencode-base  <-  engine base  <-  Dockerfile.<profile> (tail)
 #
 # The pyright pip package stays here (engine-neutral): pi-lens auto-detects
-# pyright-langserver in BOTH full chains, and the opencode LSP plugin drives
+# pyright-langserver in EVERY full chain, and the opencode LSP plugin drives
 # the same server. Only the opencode-specific plugin bake moved out.
 #
 # Rebuilt automatically when OCS_BASE_API changes (bump in

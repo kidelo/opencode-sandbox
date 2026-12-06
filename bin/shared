@@ -222,6 +222,20 @@ project_engine() {
   esac
 }
 
+# Resolve a `dockerfile:` profile name to its canonical form. The opencode
+# profiles carry the engine prefix (`opencode-minimal` / `opencode-full`);
+# the legacy unprefixed names `minimal` / `full` are accepted as aliases of
+# them (older project configs keep working — they simply resolve to the same
+# engine-profile chain). Returns the canonical name on stdout.
+resolve_dockerfile_profile() {
+  local d="$1"
+  case "${d}" in
+    minimal) echo "opencode-minimal" ;;
+    full)    echo "opencode-full" ;;
+    *)       printf '%s\n' "${d}" ;;
+  esac
+}
+
 print_sandbox_dir() {
   echo ">> using sandbox directory: ${OPENCODE_SANDBOX_DIR}"
 }
@@ -230,7 +244,7 @@ refresh_root_paths "${ROOT_DIR}"
 
 # The CLI entrypoints (ocs-interactive, ocs-run) pin this model with -m so no
 # in-session override is possible. Keep in sync with 'model' in config/opencode.jsonc.
-OPENCODE_MODEL="ornith-1.5:9b"
+OPENCODE_MODEL="hf.co/bartowski/Qwen4-35B-A3B-GGUF:Qwen4-35B-A3B-IQ3_XXS.gguf"
 
 # ---------------------------------------------------------------------------
 # Unified model catalog -> pi models.json transform.
@@ -403,6 +417,90 @@ canonicalize_ollama_id() {
   mid="${mid%%#*}"                 # drop #variant
   mid="${mid#*/}"                  # drop leading provider/
   printf '%s' "${mid}"
+}
+
+# ---------------------------------------------------------------------------
+# First catalog model id (config/opencode.jsonc "providers.ollama.models") —
+# the claude door's default model pin. Claude Code is env-only: it has no
+# config file to carry a model, so the door-time derived claude-model artifact
+# holds the resolved model id and the entrypoint exports it as the
+# ANTHROPIC_DEFAULT_*_MODEL aliases (without them claude requests Anthropic
+# model names — e.g. claude-opus-5-5 — that the ollama endpoint does not serve;
+# verified live: with the aliases set to a catalog id, `claude -p` answers).
+# Prints the first catalog model id on stdout; non-zero exit on any error.
+# ---------------------------------------------------------------------------
+build_claude_model_id() {
+  local cfg_file="${SANDBOX_JSONC_FILE:?need SANDBOX_JSONC_FILE}"
+  if ! command -v python3 >/dev/null 2>&1; then
+    echo "ERROR: python3 is required to read the model catalog." >&2
+    return 1
+  fi
+  if [[ ! -f "${cfg_file}" ]]; then
+    echo "ERROR: model catalog not found at ${cfg_file}." >&2
+    return 1
+  fi
+  python3 - "$cfg_file" <<'PYEOF'
+import json, sys
+
+cfg_file = sys.argv[1]
+
+def fail(msg):
+    sys.stderr.write("ERROR: " + msg + "\n")
+    sys.exit(1)
+
+with open(cfg_file, "r", encoding="utf-8") as fh:
+    raw = fh.read()
+
+# Strip // line comments that are NOT inside a string (same scanner as the
+# pi/codex transforms — a "//" inside a string value, e.g. the ollama baseURL,
+# survives).
+cleaned_lines = []
+for line in raw.split("\n"):
+    in_str = False
+    comment_at = len(line)
+    for i, ch in enumerate(line):
+        if in_str:
+            if ch == '"':
+                in_str = False
+            continue
+        if ch == '"':
+            in_str = True
+            continue
+        if ch == "/" and (i == 0 or line[i - 1] == "/"):
+            comment_at = i - 1
+            break
+    cleaned_lines.append(line[:comment_at])
+
+try:
+    doc = json.loads("\n".join(cleaned_lines))
+except Exception as exc:  # noqa: BLE001
+    fail("could not parse config/opencode.jsonc as JSONC (%s)" % exc)
+
+ollama = doc.get("providers", {}).get("ollama")
+if not isinstance(ollama, dict):
+    fail("no 'providers.ollama' object found in the catalog")
+
+models = ollama.get("models")
+if not isinstance(models, dict) or not models:
+    fail("'providers.ollama.models' must be a non-empty map of {name, modelID, limit.{context,output}}")
+
+def canonicalize(model_id):
+    mid = model_id.split("#", 1)[0] if "#" in model_id else model_id
+    if mid.startswith("ollama/"):
+        mid = mid[len("ollama/"):]
+    return mid
+
+for key, entry in models.items():
+    if not isinstance(entry, dict):
+        fail("model catalog entry '%s' must be an object" % key)
+    mid = entry.get("modelID")
+    if not mid:
+        fail("model catalog entry '%s' is missing 'modelID'" % key)
+    print(canonicalize(mid))
+    sys.exit(0)
+
+fail("model catalog is empty")
+PYEOF
 }
 
 # ---------------------------------------------------------------------------
@@ -640,6 +738,7 @@ derive_door_config() {
   local codex_config_toml="${stage_dir}/codex-config.toml"
   local codex_base_url_file="${stage_dir}/codex-base-url"
   local claude_base_url_file="${stage_dir}/claude-base-url"
+  local claude_model_file="${stage_dir}/claude-model"
   local opencode_port_file="${stage_dir}/opencode-port"
   local cidr_file="${stage_dir}/sandbox-network-cidr.txt"
 
@@ -657,7 +756,7 @@ derive_door_config() {
   # Scalar defaults (same defaults as ocs-rebuild-container).
   local cfg_opencode_port="4096"
   local cfg_sandbox_network_cidr="10.77.0.0/16"
-  local cfg_dockerfile="minimal"
+  local cfg_dockerfile="opencode-minimal"
   local cfg_agent_dns="deny"
   local cfg_cpus="" cfg_memory="" cfg_pids="" cfg_disk="" cfg_timeout="" cfg_model=""
   local cfg_seccomp="on" cfg_landlock="off" cfg_egress_audit="off" cfg_nofile=""
@@ -681,7 +780,7 @@ derive_door_config() {
         case "${top_key}" in
           opencode-port)        cfg_opencode_port="${top_value}" ;;
           sandbox-network-cidr) cfg_sandbox_network_cidr="${top_value}" ;;
-          dockerfile)           cfg_dockerfile="${top_value}" ;;
+          dockerfile)           cfg_dockerfile="$(resolve_dockerfile_profile "${top_value}")" ;;
           agent-dns)            cfg_agent_dns="${top_value}" ;;
           cpus)                 cfg_cpus="${top_value}" ;;
           memory)               cfg_memory="${top_value}" ;;
@@ -936,6 +1035,25 @@ derive_door_config() {
     cl_base="${cl_base%/v1}"
     printf '%s\n' "${cl_base}" > "${claude_base_url_file}"
     chmod u=rw,go= "${claude_base_url_file}"
+    # claude-model: the model id claude's ANTHROPIC_DEFAULT_*_MODEL aliases
+    # resolve to. Claude Code has no config file — it is env-only, and without
+    # the alias env claude requests Anthropic model names (claude-opus-5-5)
+    # that the ollama endpoint does not serve ("There's an issue with the
+    # selected model" / unrecognized_model; verified live). The pin: the
+    # project's `model:` key when set, else the first catalog model id. The
+    # entrypoint exports it as ANTHROPIC_DEFAULT_OPUS/SONNET/HAIKU_MODEL +
+    # CLAUDE_CODE_MAX_CONTEXT_TOKENS (the door-time ro-bind over the image
+    # bake — a catalog/model edit reaches claude on the next door run).
+    local cl_model="${cfg_model}"
+    if [[ -z "${cl_model}" ]]; then
+      cl_model="$(build_claude_model_id)" || exit 1
+    else
+      # A `model:` pin may carry the provider prefix (ollama/x:tag) — the
+      # ollama server serves bare ids, so normalize like the other engines.
+      cl_model="$(canonicalize_ollama_id "${cl_model}")"
+    fi
+    printf '%s\n' "${cl_model}" > "${claude_model_file}"
+    chmod u=rw,go= "${claude_model_file}"
   fi
 
   # --- Commit: atomic rename of every staged artifact into the build dir ----
@@ -1695,6 +1813,14 @@ build_run_flags() {
     # claude on the next door run without `ocs rebuild`.
     if [[ "$(project_engine)" == "claude" && -f "${_bd}/claude-base-url" ]]; then
       RUN_FLAGS+=(-v "${_bd}/claude-base-url:/etc/claude-base-url:ro")
+      _live_count=$(( _live_count + 1 ))
+    fi
+    # claude model — engine-gated (only the claude engine). The model id for
+    # the ANTHROPIC_DEFAULT_*_MODEL aliases (claude is env-only; without the
+    # aliases it requests Anthropic model names ollama does not serve). Bound
+    # ro at /etc/claude-model; the entrypoint exports the alias env from it.
+    if [[ "$(project_engine)" == "claude" && -f "${_bd}/claude-model" ]]; then
+      RUN_FLAGS+=(-v "${_bd}/claude-model:/etc/claude-model:ro")
       _live_count=$(( _live_count + 1 ))
     fi
     if (( _live_count > 0 )); then

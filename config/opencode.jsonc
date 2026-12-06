@@ -1,7 +1,7 @@
 {
   "$schema": "https://opencode.ai/config.json",
   // Always run the sandbox model (CLI paths also pin it via -m)
-  "model": "ollama/ornith-1.5:9b",
+  "model": "ollama/hf.co/bartowski/Qwen4-35B-A3B-GGUF:Qwen4-35B-A3B-IQ3_XXS.gguf",
 
   // Sandboxes are ephemeral one-shot containers — no auto-update (the
   // sandbox firewall would deny the update egress anyway).
@@ -17,7 +17,7 @@
   // V2: the V1 `small_model` key becomes the built-in `title` agent's model.
   "agents": {
     "title": {
-      "model": "ollama/ornith-1.5:9b"
+      "model": "ollama/hf.co/bartowski/Qwen4-35B-A3B-GGUF:Qwen4-35B-A3B-IQ3_XXS.gguf"
     }
   },
 
@@ -55,14 +55,15 @@
       // models.json schema at build time, with the `pi-base-url:` host:port
       // injected into the baseUrl). Edit this map once; both engines follow.
       "models": {
-        "ornith-1.5:9b": {
-          "name": "Ornith 1.5 9B",
-          "modelID": "ornith-1.5:9b",
+        "hf.co/bartowski/Qwen4-35B-A3B-GGUF:Qwen4-35B-A3B-IQ3_XXS.gguf": {
+          "name": "Qwen4 35B IQ3",
+          "modelID": "hf.co/bartowski/Qwen4-35B-A3B-GGUF:Qwen4-35B-A3B-IQ3_XXS.gguf",
           "limit": {
             "context": 131072,
             "output": 16384
           }
         },
+
         "lfm3:1.7b-q8_0": {
           "name": "LFM3 1.7B Q8",
           "modelID": "lfm3:1.7b-q8_0",
@@ -74,15 +75,6 @@
         "hf.co/bartowski/Qwen3.8-27B-GGUF:IQ3_XXS": {
           "name": "Qwen3.8 27B IQ3",
           "modelID": "hf.co/bartowski/Qwen3.8-27B-GGUF:IQ3_XXS",
-          "limit": {
-            "context": 131072,
-            "output": 16384
-          }
-        },
-
-        "hf.co/bartowski/Qwen4-35B-A3B-GGUF:Qwen4-35B-A3B-IQ3_XXS.gguf": {
-          "name": "Qwen4 35B IQ3",
-          "modelID": "hf.co/bartowski/Qwen4-35B-A3B-GGUF:Qwen4-35B-A3B-IQ3_XXS.gguf",
           "limit": {
             "context": 131072,
             "output": 16384

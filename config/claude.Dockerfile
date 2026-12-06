@@ -4,15 +4,15 @@
 # NOT a selectable profile (name does not match the Dockerfile.* glob).
 # `ocs rebuild` builds it into the local image `ocs-claude-full` BEFORE a
 # `claude-full` profile build. It inherits EVERYTHING expensive that claude
-# needs from `ocs-full` (the NEUTRAL full dev toolchain apt set + the large
-# pip data/office/PDF/OCR/sci stack — config/full.Dockerfile, NO engine CLI),
+# needs from `ocs-opencode-base` (the NEUTRAL full dev toolchain apt set + the large
+# pip data/office/PDF/OCR/sci stack — config/opencode-base.Dockerfile, NO engine CLI),
 # so this file does NOT re-run any of that — it only adds the claude-specific
 # bake: the prebuilt Node.js toolchain + the pinned claude CLI.
 #
-# DELIBERATELY carries NO opencode/pi/codex CLI: ocs-full is engine-neutral,
+# DELIBERATELY carries NO opencode/pi/codex CLI: ocs-opencode-base is engine-neutral,
 # so the claude chain never inherits other engines' tooling.
 #
-# Layers: python:3.13-slim-bookworm <- ocs-base <- ocs-full <- ocs-claude-full
+# Layers: python:3.13-slim-bookworm <- ocs-base <- ocs-opencode-base <- ocs-claude-full
 #          <- Dockerfile.claude-full (per-project tail)
 #
 # Rebuilt automatically when OCS_CLAUDE_BASE_DEPS changes (bump in
@@ -21,7 +21,7 @@
 # host uid:gid changes (stamped via --label, single source: the script).
 # ==========================================================================
 
-FROM ocs-full
+FROM ocs-opencode-base
 
 # USER_ID/GROUP_ID: the dev user already exists in ocs-base with these IDs.
 # The script stamps the claude-base reuse labels on this image (single source:

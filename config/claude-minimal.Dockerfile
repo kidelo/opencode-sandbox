@@ -16,7 +16,7 @@
 # file adds ONLY the claude-specific layers: the prebuilt Node.js toolchain and
 # the pinned claude CLI.
 # The claude-full chain (`config/claude.Dockerfile`) is the counterpart: it
-# rides on ocs-full (the full toolchain) instead of re-implementing it.
+# rides on ocs-opencode-base (the full toolchain) instead of re-implementing it.
 #
 # DELIBERATELY INDEPENDENT of the opencode/pi/codex chains: claude needs NO
 # other engine CLI, and ocs-base carries none — so neither does this base.

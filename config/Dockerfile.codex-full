@@ -2,12 +2,12 @@
 # Dockerfile.codex-full — thin per-project tail for the codex one-shot door (full).
 #
 # Builds on the precompiled "full codex" base image `ocs-codex-full`
-# (config/codex.Dockerfile = the neutral `ocs-full` + Node + codex, created by
+# (config/codex.Dockerfile = the neutral `ocs-opencode-base` + Node + codex, created by
 # `ocs rebuild` before this file is built). That base already carries: the
-# neutral `ocs-base` harness floor + the full dev toolchain (`ocs-full`:
+# neutral `ocs-base` harness floor + the full dev toolchain (`ocs-opencode-base`:
 # shellcheck, CSV/OCR/PDF/graphviz/fonts/… + the large pip data/office/sci
 # stack) PLUS the prebuilt Node.js toolchain + the baked codex CLI (pinned,
-# version-guarded). It carries NO opencode/pi CLI (ocs-full is engine-neutral).
+# version-guarded). It carries NO opencode/pi CLI (ocs-opencode-base is engine-neutral).
 #
 # This profile adds ONLY the PER-PROJECT configuration variables: the squid
 # whitelist/config, host-ports, intranet-endpoints, agent-dns, landlock helper,
@@ -17,7 +17,7 @@
 # codex is a separate engine with no web server / basic-auth password. The
 # entrypoint guards the password block per engine.
 #
-# Layers: python:3.13-slim-bookworm <- ocs-base <- ocs-full <- ocs-codex-full
+# Layers: python:3.13-slim-bookworm <- ocs-base <- ocs-opencode-base <- ocs-codex-full
 #          <- THIS (tail)
 # ==========================================================================
 

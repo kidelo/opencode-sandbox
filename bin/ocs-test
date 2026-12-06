@@ -30,8 +30,8 @@ EXTRA_TEST_MOUNTS=(
 #
 # Image: ocs-test always builds/uses a SEPARATE image tagged
 # `<CONTAINER_NAME>-test` from `Dockerfile.test` so it never clobbers the
-# project's working image (which may be built from Dockerfile.full or
-# Dockerfile.minimal). If the test image is not present locally, ocs-test
+# project's working image (which may be built from Dockerfile.opencode-full or
+# Dockerfile.opencode-minimal). If the test image is not present locally, ocs-test
 # rebuilds it via `ocs-rebuild-container` with `OPENCODE_DOCKERFILE_OVERRIDE=test`.
 
 # ---------------------------------------------------------------------------
@@ -121,7 +121,12 @@ EP_IP="${SUBNET_BASE%.0}.254"
 # CODEX_BASE_URL-gated chown left non-codex test images with a root-owned
 # 0600 stub the dev uid could not read — the entrypoint's codex block then
 # failed at `cp` for EVERY project whose test image carried the stub).
-TEST_API="18"
+# v19 adds the claude-model artifact COPY (Dockerfile.test COPYs
+# /etc/claude-model unconditionally — the entrypoint exports the
+# ANTHROPIC_DEFAULT_*_MODEL aliases from it) + case 31 (ollama connection +
+# catalog model served). Bump so a cached -test image without the new COPY /
+# case is never silently reused.
+TEST_API="19"
 
 # The test image is FROM the project's own engine base (the rebuild script's
 # OCS_TEST_BASE_IMAGE dispatch): pi projects test on ocs-pi-minimal, codex

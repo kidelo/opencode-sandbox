@@ -4,18 +4,18 @@
 # NOT a selectable profile (name does not match the Dockerfile.* glob).
 # `ocs rebuild` builds it into the local image `ocs-pi-full` BEFORE a
 # `pi-full` profile build. It inherits EVERYTHING expensive that pi needs
-# from `ocs-full` (the NEUTRAL full dev toolchain apt set + the large pip
-# data/office/PDF/OCR/sci stack — config/full.Dockerfile, NO engine CLI), so
+# from `ocs-opencode-base` (the NEUTRAL full dev toolchain apt set + the large pip
+# data/office/PDF/OCR/sci stack — config/opencode-base.Dockerfile, NO engine CLI), so
 # this file does NOT re-run any of that — it only adds the pi-specific bake:
 # the prebuilt Node.js toolchain + the pi-agent managed tree + extensions.
 # (models.json is per-project, baked by the pi-full tail from the
 # `pi-base-url:` build arg.)
 #
-# DELIBERATELY carries NO opencode CLI: ocs-full is engine-neutral, so the
+# DELIBERATELY carries NO opencode CLI: ocs-opencode-base is engine-neutral, so the
 # pi chain never inherits opencode tooling. The opencode-specific full layer
 # (CLI + community LSP plugin) lives in config/opencode-full.Dockerfile.
 #
-# Layers: python:3.13-slim-bookworm <- ocs-base <- ocs-full <- ocs-pi-full
+# Layers: python:3.13-slim-bookworm <- ocs-base <- ocs-opencode-base <- ocs-pi-full
 #          <- Dockerfile.pi-full (per-project tail)
 #
 # Rebuilt automatically when OCS_PI_BASE_DEPS changes (bump in
@@ -24,7 +24,7 @@
 # the host uid:gid changes (stamped via --label, single source: the script).
 # ==========================================================================
 
-FROM ocs-full
+FROM ocs-opencode-base
 
 # USER_ID/GROUP_ID: the dev user already exists in ocs-base with these IDs.
 # The script stamps the pi-base reuse labels on this image (single source:
@@ -65,7 +65,7 @@ RUN set -e ; \
 # --- pi extensions (built-in LSP + offline extras) --------------------------
 # Same extension set as pi-minimal.Dockerfile (see there). In this chain
 # pyright-langserver comes from the pip pyright package (the full toolchain
-# baked in ocs-full — the `command -v` guard makes the bake FAIL if it is
+# baked in ocs-opencode-base — the `command -v` guard makes the bake FAIL if it is
 # ever absent: the server is part of the pi engine's built-in LSP surface).
 # pi-lens auto-detects the server with zero config (its own global config
 # lives in ~/.pi-lens/). context-mode, ponytail, rpiv-todo,

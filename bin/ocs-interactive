@@ -187,8 +187,12 @@ if [[ -n "${ENGI:-}" ]]; then
       # door — the container's firewall + caps bound the blast radius (AGENTS.md
       # "least privilege"), and no approval prompts fit a one-shot sandbox
       # anyway. TMPDIR keeps codex's PATH helper binaries out of /tmp (it
-      # refuses those — see the ocs-run codex door comment).
-      OC_TUI="env TMPDIR=/home/dev/.codex-tmp codex --dangerously-bypass-approvals-and-sandbox"
+      # refuses those — see the ocs-run codex door comment). --no-daemon
+      # (BEFORE the subcommand): the daemon path spawns a background
+      # app-server that writes under $CODEX_HOME and can fail with ENOSPC in
+      # the sandbox (verified: "No space left on device (os error 28)"); the
+      # TUI works without the daemon (codex 0.174.0).
+      OC_TUI="env TMPDIR=/home/dev/.codex-tmp codex --no-daemon --dangerously-bypass-approvals-and-sandbox"
       ;;
     claude)
       # The model endpoint comes from the entrypoint's ANTHROPIC_* exports

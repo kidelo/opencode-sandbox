@@ -74,11 +74,11 @@ What it does:
 2. Creates the per-project tree `<project>/.sandbox/{build,state}/`; generates a random web-server password in `build/opencode-password` **only if one does not exist yet** (a rebuild reuses the existing password — it never rotates, so already-authenticated clients keep working; delete the file to force a new one).
 3. Extracts the config into build artifacts: domain whitelist, host ports, intranet endpoints, env passthrough, volume mounts — and the sandbox network CIDR range.
 4. Ensures the **precompiled base images** exist on this host (building them once if they're missing or stale): the neutral `ocs-base` (common packages + `dev` user — no engine CLI, from `config/base.Dockerfile`) and the engine floors — `ocs-opencode-minimal` (+ OpenCode CLI, from `config/opencode-minimal.Dockerfile`) / `ocs-opencode-full` (+ toolchain + CLI + LSP plugin, from `config/opencode-full.Dockerfile`) for opencode projects; `ocs-pi-minimal` / `ocs-pi-full` (+ Node + pi, from `config/pi-minimal.Dockerfile` / `config/pi.Dockerfile`) for pi projects.
-5. Builds the Docker image `ocs-<SANDBOX_ID>` by layering the thin per-project tail (squid/firewall config, password, `entrypoint.sh`) on top of the right base, from the profile named by the `dockerfile:` key (`config/Dockerfile.minimal` / `Dockerfile.full` / `Dockerfile.pi-mini` / `Dockerfile.pi-full` / `Dockerfile.codex-mini` / `Dockerfile.codex-full` / `Dockerfile.claude-mini` / `Dockerfile.claude-full`).
+5. Builds the Docker image `ocs-<SANDBOX_ID>` by layering the thin per-project tail (squid/firewall config, password, `entrypoint.sh`) on top of the right base, from the profile named by the `dockerfile:` key (`config/Dockerfile.opencode-minimal` / `Dockerfile.opencode-full` / `Dockerfile.pi-mini` / `Dockerfile.pi-full` / `Dockerfile.codex-mini` / `Dockerfile.codex-full` / `Dockerfile.claude-mini` / `Dockerfile.claude-full`).
 
 Because the expensive shared layers live in those once-per-host base images, step 5 is a matter of **seconds** regardless of profile — the first `ocs rebuild` on a host pays for the base(s), everything after is fast.
 
-> **Run this again whenever** `config/opencode-sandbox-config.yaml`, `config/opencode.jsonc`, `config/Dockerfile.<profile>`, one of the six base Dockerfiles (`config/base.Dockerfile`, `config/full.Dockerfile`, `config/opencode-*.Dockerfile`, `config/pi*.Dockerfile`) or `docker/entrypoint.sh` change. The image is the **only** persistent artifact — there is no long-running sandbox container to keep updated.
+> **Run this again whenever** `config/opencode-sandbox-config.yaml`, `config/opencode.jsonc`, `config/Dockerfile.<profile>`, the base Dockerfiles (`config/base.Dockerfile`, `config/opencode-base.Dockerfile`, `config/opencode-*.Dockerfile`, `config/pi*.Dockerfile`) or `docker/entrypoint.sh` change. The image is the **only** persistent artifact — there is no long-running sandbox container to keep updated.
 
 ---
 
@@ -227,7 +227,7 @@ The file you almost always edit is `config/opencode-sandbox-config.yaml`:
 sandbox-name: my-project        # label used in SANDBOX_ID
 opencode-port: 4096             # host port for the web UI
 sandbox-network-cidr: 10.77.0.0/16   # dedicated network range (containers live on 10.77.x.x)
-dockerfile: minimal             # image profile -> config/Dockerfile.minimal (minimal | full | pi-mini | pi-full | codex-mini | codex-full | claude-mini | claude-full)
+dockerfile: opencode-minimal    # image profile -> config/Dockerfile.opencode-minimal (opencode-minimal | opencode-full | pi-mini | pi-full | codex-mini | codex-full | claude-mini | claude-full; legacy minimal/full accepted as aliases)
 workspace: workspace            # the single rw dir (default); mounted at /workspace
 
 http-domain-whitelist:          # outbound HTTP/HTTPS allowed via the proxy — empty = deny all
@@ -258,7 +258,8 @@ read-only-mounts:               # extra host dirs mounted READ-ONLY (agent can r
 # disk: 8g                      # max size of a single file (RLIMIT_FSIZE)
 # nofile: 8192                  # max open file descriptors (RLIMIT_NOFILE)
 # timeout: 0                    # wall-clock cap for `ocs tui` / `ocs run` (0 = none)
-# model: ollama/qwen3.8:27b     # -m pin for `ocs run`; display only for `ocs tui` (the V2 TUI has no --model flag — its model is the config `model` pin)
+# model: ollama/hf.co/bartowski/Qwen4-35B-A3B-GGUF:Qwen4-35B-A3B-IQ3_XXS.gguf
+#                         # -m pin for `ocs run` (opencode: provider-qualified ollama/<id>; pi/codex/claude: bare catalog id); display only for `ocs tui` (the V2 TUI has no --model flag — its model is the config `model` pin)
 
 # Extra hardening (optional; defaults shown). See README → Extra hardening.
 # seccomp: on                   # on | off — Docker default seccomp profile (off = opt-out)
@@ -280,7 +281,7 @@ sensitive-paths:                # extra workspace sub-paths to pin READ-ONLY (ad
 
 **How the model pin works (and how to verify it).** The file is mounted **read-only** at `/etc/opencode/opencode.jsonc` and `OPENCODE_CONFIG` is pointed at it — OpenCode reads it on every start (CLI and server alike). Three keys do the pinning, verified working on OpenCode 2.4.4:
 
-- `model` — the default model, e.g. `"ollama/qwen3.8:27b"`;
+- `model` — the default model, e.g. `"ollama/hf.co/bartowski/Qwen4-35B-A3B-GGUF:Qwen4-35B-A3B-IQ3_XXS.gguf"` (provider-qualified for opencode; pi/codex/claude use the bare catalog id);
 - `enabled_providers` — the **catalog lever**: with `["ollama"]` OpenCode normalises a policy that *denies every other provider*, so the built-in free catalog (`opencode/…`) never appears in the model list or the TUI picker;
 - the model's `limit.context` / `limit.output` — the values the TUI context meter and compaction read.
 

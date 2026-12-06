@@ -31,8 +31,8 @@ sandbox-network-cidr: 10.77.0.0/16
 # Container image profile: which `config/Dockerfile.<name>` ocs rebuild / ocs
 # init use for this project. Selectable profiles are the Dockerfile.* files
 # in config/ (except the reserved Dockerfile.test, used only by `ocs test`).
-# Defaults to `minimal` when unset. Requires a rebuild.
-dockerfile: full
+# Defaults to `opencode-minimal` when unset. Requires a rebuild.
+dockerfile: opencode-full
 
 # --- pi agent model baseUrl (pi one-shot door only) ---------------------------
 # Per-project models.json baseUrl for pi projects (dockerfile: pi-mini / pi-full).
@@ -83,8 +83,11 @@ dockerfile: full
 # timeout:     0          # wall-clock seconds for 'ocs tui' / 'ocs run'. 0 = no limit.
 #                         # The agent-DNS gate, NoNewPrivs, and the cgroup
 #                         # memory/cpus/pids limits are NOT affected by timeout.
-# model: ollama/qwen3.8:27b   # -m pin for 'ocs tui' and 'ocs run'. When unset,
+# model: ollama/hf.co/bartowski/Qwen4-35B-A3B-GGUF:Qwen4-35B-A3B-IQ3_XXS.gguf
+#                         # -m pin for 'ocs tui' and 'ocs run'. When unset,
 #                         # the shared default in bin/shared (OPENCODE_MODEL) applies.
+#                         # opencode: provider-qualified (ollama/<catalog id>);
+#                         # pi/codex/claude: the bare catalog id.
 #                         # 'ocs test' and 'ocs start' are governed by the
 #                         # read-only opencode.jsonc, not by this key.
 #                         # Requires that the same model is reachable on the

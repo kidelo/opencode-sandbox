@@ -121,6 +121,14 @@ elif [[ -n "${CODEX_IMAGE:-}" || -n "${CLAUDE_IMAGE:-}" ]]; then
   MODEL="${POLICY_MODEL:-${OPENCODE_MODEL}}"
 else
   MODEL="${POLICY_MODEL:-${OPENCODE_MODEL}}"
+  # opencode model references are provider-qualified: `-m ollama/<catalog id>`
+  # (verified on 2.4.4 — a bare catalog id fails with "Model unavailable";
+  # the catalog key IS the id, `modelID` only strips a leading ollama/). The
+  # catalog ids themselves contain slashes (hf.co/...), so compare against the
+  # ollama/ prefix, not against a generic */* shape.
+  if [[ "${MODEL}" != ollama/* ]]; then
+    MODEL="ollama/${MODEL}"
+  fi
 fi
 POLICY_TIMEOUT="$(read_policy timeout 2>/dev/null || true)"
 [[ "${POLICY_TIMEOUT}" =~ ^[0-9]+$ ]] || POLICY_TIMEOUT=0
@@ -166,7 +174,13 @@ elif [[ -n "${CODEX_IMAGE}" ]]; then
   # binaries under /tmp ("Refusing to create helper binaries under temporary
   # dir") — the writable $HOME tmpfs is the container's designated scratch
   # space (mode=1777, bounded by --memory like every tmpfs).
-  OPCODE_CMD="exec env TMPDIR=/home/dev/.codex-tmp codex exec --model '${MODEL}' -c 'web_search=\"disabled\"' --dangerously-bypass-approvals-and-sandbox --skip-git-repo-check \"\$(cat ${SAFE_PATH})\" < /dev/null"
+  # --no-daemon (BEFORE the exec subcommand — `codex exec --no-daemon` is
+  # rejected): the TUI/daemon path spawns a background app-server that writes
+  # under $CODEX_HOME and can fail with ENOSPC ("No space left on device (os
+  # error 28)") in the sandbox; the one-shot door does not need the daemon.
+  # Verified live against codex 0.174.0: `--no-daemon exec` returns PONG via
+  # the ollama-local provider.
+  OPCODE_CMD="exec env TMPDIR=/home/dev/.codex-tmp codex --no-daemon exec --model '${MODEL}' -c 'web_search=\"disabled\"' --dangerously-bypass-approvals-and-sandbox --skip-git-repo-check \"\$(cat ${SAFE_PATH})\" < /dev/null"
 elif [[ -n "${CLAUDE_IMAGE}" ]]; then
   # claude one-shot door: the claude CLI (baked at /opt/ocs/claude, on PATH via
   # the entrypoint export). `claude -p` is the non-interactive form; the

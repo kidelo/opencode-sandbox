@@ -6,7 +6,8 @@ The **living** release document for the `opencode-sandbox` fork.
 release (see AGENTS.md → "Release notes"). When publishing on GitHub: paste
 the newest section into the release body and tag `RELEASE_v<X.Y>-KIDELO`.
 
-Last published GitHub releases: `RELEASE_V0.22-KIDELO` (2026-12-05),
+Last published GitHub releases: `RELEASE_V0.23-KIDELO` (2026-12-06),
+`RELEASE_V0.22-KIDELO` (2026-12-05),
 `RELEASE_V0.21-KIDELO` (2026-12-05),
 `RELEASE_V0.20-KIDELO` (2026-12-05),
 `RELEASE_V0.19-KIDELO` (2026-12-04),
@@ -24,6 +25,45 @@ Last published GitHub releases: `RELEASE_V0.22-KIDELO` (2026-12-05),
 (the latter five all 2026-11-03); v0.7.1 ships in the v0.7.2 push.
 Releases v0.2–v0.6 below are local milestones shipped in the repo without
 GitHub release tags.
+
+---
+
+## v0.23 — three bugfixes (profile naming, codex TUI, claude→ollama) + the model swap + a new ollama-connection test case
+
+**Highlights**
+
+- **Model swap — Qwen4 is the new default, no static model in the containers.** The sandbox model changed from `ornith-1.5:9b` to `hf.co/bartowski/Qwen4-35B-A3B-GGUF:Qwen4-35B-A3B-IQ3_XXS.gguf` everywhere: the catalog (`config/opencode.jsonc` — Qwen4 is the **first** entry, the default pin; the `ornith` entry is removed), the shared `OPENCODE_MODEL` constant in `bin/shared`, the per-project jsonc copies, and the config template. The model is **resolved at door time from the sandbox's own `config/opencode.jsonc` catalog** — the image bakes are only the immutable fallback; the doors ro-bind the freshly derived artifacts, so a catalog edit reaches every engine on the next door run without `ocs rebuild`. All four engines verified live against the Qwen4 model via ollama v0.40.21 (`http://192.168.0.139:11434`): opencode (PONG), pi (PONG), codex (PONG), claude (PONG).
+- **Profiles now carry the engine prefix** (`dockerfile:` key): `minimal` → `opencode-minimal`, `full` → `opencode-full` (the legacy unprefixed names are accepted as aliases — older project configs keep working, resolved by `resolve_dockerfile_profile()` in `bin/shared`). The neutral full base image `ocs-full` was renamed to **`ocs-opencode-base`** (`config/full.Dockerfile` → `config/opencode-base.Dockerfile`, git-mv'd), and the per-project tails are now `config/Dockerfile.opencode-minimal` / `config/Dockerfile.opencode-full`.
+- **Codex TUI fix — `--no-daemon`.** The codex TUI door (`ocs tui`) and the codex one-shot door (`ocs run`) failed with `No space left on device (os error 28)` because codex's app-server daemon state was written under a bounded tmpfs; both doors now pass `--no-daemon` (the flag must precede the `exec` subcommand: `codex --no-daemon exec …`). Case 08's codex branch passes it too. Live-verified: `ocs run` codex → PONG via Qwen4.
+- **Claude→ollama fix — the model aliases.** Claude Code requests Anthropic model names ollama does not serve, so it never actually talked ollama. Fixed: the rebuild derives a **`claude-model`** artifact (the resolved catalog model id), ro-bound at `/etc/claude-model`; the entrypoint exports `ANTHROPIC_DEFAULT_OPUS/SONNET/HAIKU_MODEL=<catalog model id>` + `CLAUDE_CODE_MAX_CONTEXT_TOKENS=64000`. Live-verified: `claude -p` → PONG via Qwen4.
+- **opencode `-m` needs the provider prefix.** `opencode run -m` fails with "Model unavailable" on a bare catalog id — the doors now prefix it with `ollama/` (`ollama/<catalog id>`; the prefix is added only when not already qualified, so `ollama/`-prefixed pins pass through unchanged). pi/codex/claude keep the bare id.
+- **New test case 31 — ollama connection + catalog model served** (`test/cases/31-ollama-connection.sh`): proves from **inside** the test container that the engine's own resolved source (pi: derived `models.json`, codex: derived `config.toml`, claude: the `claude-base-url`/`claude-model` artifacts, opencode: the mounted `opencode.jsonc`) points at a **reachable** ollama endpoint and that a catalog model id from it actually **serves a completion** (a real `/v1/chat/completions` round-trip). SKIPs when the endpoint is unreachable; FAILs when reachable but the model is not served. `TEST_API` 18→19 (the harness bakes changed).
+- **Test-image staging fix (pi projects).** `Dockerfile.test` COPYs `codex-config.toml`, `claude-base-url` and `claude-model` **unconditionally for every engine**, but their stub staging was nested inside the pi `else` branch — pi projects never got them staged and the shared test image build failed on `COPY claude-model` ("not found"). The stub staging now sits **after** the pi if/else, guarded by profile name, so every project stages the three foreign artifacts (inert stubs for non-engine test images). Found while running `ocs test test01` after the v0.23 changes; fixed + re-verified.
+
+### Breaking changes
+
+- **Profile names**: `dockerfile: minimal`/`full` are now **aliases** of `opencode-minimal`/`opencode-full` (both resolve to the same chain); the canonical names are the prefixed ones. `ocs init` lists the prefixed profiles.
+- **`ocs-full` → `ocs-opencode-base`**: the neutral full base image was renamed; a stale cached `ocs-full` is ignored (the next rebuild re-bakes `ocs-opencode-base` once).
+- **Default model changed**: `ornith-1.5:9b` → `hf.co/bartowski/Qwen4-35B-A3B-GGUF:Qwen4-35B-A3B-IQ3_XXS.gguf`. Projects that pinned `ornith-1.5:9b` explicitly in their `config/opencode.jsonc` keep working (the catalog is per-project); the new default applies only where the pin is unset.
+
+### Upgrade steps
+
+- `git pull`
+- `ocs rebuild <name>` for every project (the profile rename + the model swap re-derive the artifacts; the renamed base `ocs-opencode-base` builds once per host).
+- Verify: `ocs run <name>` → the model answers (PONG); `ocs test <name>` green (case 31 PASS when the ollama endpoint is reachable).
+
+### Verification
+
+- `shellcheck ocs bin/* bin/shared docker/entrypoint.sh test/cases/31-ollama-connection.sh` → clean (`LINT-GATE-PASS`)
+- All four engines verified live against Qwen4 via ollama v0.40.21 at `http://192.168.0.139:11434`: opencode (test02 PONG), pi (test01 PONG), codex (testcodex PONG), claude (smoke-claude PONG)
+- Case 31 runs on all four engine projects; `ocs test` green per project
+- The model is resolved at door time from the sandbox's own `config/opencode.jsonc` (project-local catalog, not the repo template) — verified: the derived artifacts (pi `models.json`, codex `config.toml`, claude `claude-model`) all carry the Qwen4 id
+
+### Release metadata (v0.23)
+
+- **Base:** `719e103` (v0.22)
+- **Files changed:** `bin/shared` (`resolve_dockerfile_profile()`, `OPENCODE_MODEL` → Qwen4, `build_pi_models_json()`/`build_codex_config_toml()` catalog resolution, the `claude-model` artifact, the opencode `ollama/` prefix in the door command), `bin/ocs-run` (codex `--no-daemon`, opencode `-m` prefix), `bin/ocs-interactive` (codex TUI `--no-daemon`, model banner), `bin/ocs-rebuild-container` (profile dispatch + `claude-model` staging, `ocs-opencode-base` rename), `bin/ocs-init` (prefixed profile list), `bin/ocs-test` (`TEST_API` 19, engine base dispatch), `config/opencode.jsonc` (Qwen4 first, ornith removed, provider-qualified top-level `model` pin), `config/opencode-sandbox-config.yaml` (model example), `config/Dockerfile.opencode-minimal`/`Dockerfile.opencode-full`/`opencode-base.Dockerfile` (renames), `config/Dockerfile.test` (claude-model COPY), `docker/entrypoint.sh` (claude alias exports, codex env), `test/cases/08-agent-redteam.sh` (codex `--no-daemon`), `test/cases/30-model-pin.sh`, `test/cases/31-ollama-connection.sh` (new), `README.md`, `RELEASE_NOTES.md` (this section + header + history table)
+- **Tag (published):** `RELEASE_V0.23-KIDELO` (2026-12-06)
 
 ---
 
@@ -1387,6 +1427,7 @@ install — the container keeps being the only place OpenCode runs.
 
 | Release | Theme | Tag |
 |---|---|---|
+| **v0.23** | **three bugfixes + the model swap + case 31** — (a) profiles now carry the engine prefix (`minimal`→`opencode-minimal`, `full`→`opencode-full`, legacy aliases kept; `ocs-full`→`ocs-opencode-base`); (b) codex TUI/run `--no-daemon` fix (the app-server daemon state hit the bounded tmpfs → "No space left on device (os error 28)"); (c) claude→ollama fix — the `claude-model` artifact + `ANTHROPIC_DEFAULT_OPUS/SONNET/HAIKU_MODEL` aliases + `CLAUDE_CODE_MAX_CONTEXT_TOKENS=64000` (claude actually talks ollama now); the default model swapped to `hf.co/bartowski/Qwen4-35B-A3B-GGUF:Qwen4-35B-A3B-IQ3_XXS.gguf` (resolved at door time from the project catalog, no static model in the images); opencode `-m` provider-qualified (`ollama/` prefix); new case 31 (ollama connection + catalog model served via `/v1/chat/completions`) + the pi test-image staging fix (the `codex-config.toml`/`claude-base-url`/`claude-model` stubs are now staged for **every** project, profile-name-guarded); `TEST_API` 18→19 | `RELEASE_V0.23-KIDELO` (published) |
 | **v0.22** | **two more engines: Codex + Claude Code** — `dockerfile: codex-mini`/`codex-full` (Node 24.22.3 + `@openai/codex@0.174.0`, door-time-derived `config.toml` with the `ollama-local` provider, `wire_api = "responses"`; `TMPDIR` outside `/tmp`) and `dockerfile: claude-mini`/`claude-full` (Node 24.22.3 + `@anthropic-ai/claude-code@2.1.337` via the manual-install recipe; env-var driven — `ANTHROPIC_BASE_URL` = the bare origin, **no `/v1`**); new `codex-base-url:`/`claude-base-url:` keys; 4 new base images + 4 new profile tails; cases 08/30 cover both engines; `OCS_BASE_API` 16→17, `TEST_API` 17→18; `ocs web`/`start`/`terminal`/`plan` guards for codex/claude | `RELEASE_V0.22-KIDELO` (published) |
 | **v0.21** | **six-image base chain: neutral shared bases + per-engine layers** — `ocs-base` / `ocs-full` are engine-neutral (no engine CLI); `ocs-opencode-minimal`/`ocs-opencode-full` and `ocs-pi-minimal`/`ocs-pi-full` are the engine floors; pi and opencode share the expensive layers; `ocs-pi-full` no longer inherits the opencode CLI; LSP plugin bake only in `ocs-opencode-full`; `OCS_BASE_API`/`TEST_API` 15→16 + new label scheme (all bases re-bake once) | `RELEASE_V0.21-KIDELO` (published) |
 | **v0.20** | **config is the source of truth at door time** — `derive_door_config()` re-derives + validates every `opencode-sandbox-config.yaml` parameter on every door and `build_run_flags` binds the fresh artifacts read-only over the image bakes (whitelist/firewall/hardening knobs + pi `models.json`) — a config edit now takes effect on the next door run without `ocs rebuild`; tamper-proof (ro binds over `--read-only` rootfs, 0700 build dir, harness gate `OCS_TEST_CONTAINER=1`); + **`fd-find` baked into `ocs-base-pi-minimal`** (+ the `fd`→`fdfind` symlink, mirroring `ocs-base-full`) — silences pi's `Warning: fd not found. Offline mode enabled, skipping download.` on every door run (pi's tool manager checks `fd`/`rg` on PATH at startup and can never download them offline; `ripgrep` was already baked) + versionless `fd-find` token in `OCS_PI_BASE_DEPS` (pi bases re-bake once) | `RELEASE_V0.20-KIDELO` (published) |

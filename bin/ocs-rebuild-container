@@ -122,7 +122,7 @@ if [[ -f "${CONFIG_FILE}" ]]; then
    # ---------------------------------------------------------------------------
       cfg_opencode_port="4096"
       cfg_sandbox_network_cidr="10.77.0.0/16"
-      cfg_dockerfile="minimal"
+      cfg_dockerfile="opencode-minimal"
       cfg_agent_dns="deny"
       # Per-project policy knobs (all optional; the defaults below are the
       # host-DoS guard values applied by build_run_flags when the artifact
@@ -187,7 +187,7 @@ if [[ -f "${CONFIG_FILE}" ]]; then
              case "${top_key}" in
                 opencode-port)            cfg_opencode_port="${top_value}" ;;
                 sandbox-network-cidr)     cfg_sandbox_network_cidr="${top_value}" ;;
-                dockerfile)               cfg_dockerfile="${top_value}" ;;
+                dockerfile)               cfg_dockerfile="$(resolve_dockerfile_profile "${top_value}")" ;;
                 agent-dns)                cfg_agent_dns="${top_value}" ;;
                 cpus)                     cfg_cpus="${top_value}" ;;
                 memory)                   cfg_memory="${top_value}" ;;
@@ -506,6 +506,21 @@ if [[ -f "${CONFIG_FILE}" ]]; then
     cl_base="${cl_base%/v1}"
     printf '%s\n' "${cl_base}" > "${STAGE_DIR}/claude-base-url"
     chmod u=rw,go= "${STAGE_DIR}/claude-base-url"
+    # claude-model: the model id for the ANTHROPIC_DEFAULT_*_MODEL aliases
+    # (claude is env-only — without the aliases it requests Anthropic model
+    # names ollama does not serve). Pin: the `model:` key when set (normalized
+    # to a bare ollama id), else the first catalog model id. Staged like the
+    # other claude artifacts; Dockerfile.test COPYs it unconditionally (stub
+    # for non-claude projects), and the door-time ro-bind overrides it.
+    cl_model="${cfg_model}"
+    if [[ -z "${cl_model}" ]]; then
+      cl_model="$(build_claude_model_id)" || exit 1
+    else
+      cl_model="$(canonicalize_ollama_id "${cl_model}")"
+    fi
+    printf '%s\n' "${cl_model}" > "${STAGE_DIR}/claude-model"
+    chmod u=rw,go= "${STAGE_DIR}/claude-model"
+    echo "  claude-model: ${cl_model}"
   fi
 
   # pi-base-url: per-project models.json baseUrl (pi projects only). For pi the
@@ -570,15 +585,20 @@ if [[ -f "${CONFIG_FILE}" ]]; then
 JSON
     chmod u=rw,go= "${STAGE_DIR}/pi-models.json"
     echo "  Staged a stub pi-models.json (non-pi project — inert for the shared test COPY)"
-    # Same for codex-config.toml: Dockerfile.test COPYs it unconditionally
-    # (the codex test image needs the derived config; the other engines' test
-    # images have no codex binary and never read it). Non-codex projects get a
-    # minimal stub so the COPY always succeeds — codex projects already have
-    # the REAL derived config from the codex-base-url block above, so the stub
-    # is skipped there (guarded by the codex profiles, not by file existence:
-    # a stale derived file from a previous run must not survive either way).
-    if [[ "${cfg_dockerfile}" != "codex-mini" && "${cfg_dockerfile}" != "codex-full" ]]; then
-      cat > "${STAGE_DIR}/codex-config.toml" <<'TOML'
+  fi
+
+  # Dockerfile.test COPYs codex-config.toml, claude-base-url AND claude-model
+  # UNCONDITIONALLY for every engine, so EVERY project (pi included — the pi
+  # branch above only stages the real pi-models.json) must have them staged, or
+  # the shared test image build fails on the COPY. Engine-matching projects
+  # already have the REAL artifact from their own block above; the guards below
+  # (profile names, not file existence — a stale derived file from a previous
+  # run must not survive either way) stage inert stubs for the rest.
+  # codex-config.toml: codex projects get the real derived config from the
+  # codex-base-url block above; the other engines' test images have no codex
+  # binary and never read the stub.
+  if [[ "${cfg_dockerfile}" != "codex-mini" && "${cfg_dockerfile}" != "codex-full" ]]; then
+    cat > "${STAGE_DIR}/codex-config.toml" <<'TOML'
 # Stub codex config.toml — staged for non-codex projects so Dockerfile.test's
 # unconditional COPY succeeds. Inert for non-codex test images (no codex
 # binary). A codex project never reaches this stub: its codex-base-url block
@@ -592,19 +612,19 @@ base_url = "http://127.0.0.1:11434/v1"
 wire_api = "responses"
 requires_openai_auth = false
 TOML
-      chmod u=rw,go= "${STAGE_DIR}/codex-config.toml"
-      echo "  Staged a stub codex-config.toml (non-codex project — inert for the shared test COPY)"
-    fi
-    # Same for claude-base-url: Dockerfile.test COPYs it unconditionally (the
-    # claude test image needs it; the other engines' test images have no claude
-    # binary and never read it). Non-claude projects get a stub so the COPY
-    # always succeeds — claude projects already have the REAL artifact from the
-    # claude-base-url block above, so the stub is skipped there.
-    if [[ "${cfg_dockerfile}" != "claude-mini" && "${cfg_dockerfile}" != "claude-full" ]]; then
-      printf '%s\n' "http://127.0.0.1:11434" > "${STAGE_DIR}/claude-base-url"
-      chmod u=rw,go= "${STAGE_DIR}/claude-base-url"
-      echo "  Staged a stub claude-base-url (non-claude project — inert for the shared test COPY)"
-    fi
+    chmod u=rw,go= "${STAGE_DIR}/codex-config.toml"
+    echo "  Staged a stub codex-config.toml (non-codex project — inert for the shared test COPY)"
+  fi
+  # claude-base-url + claude-model: claude projects get the real artifacts from
+  # the claude-base-url block above; the other engines' test images have no
+  # claude binary and never read the stubs.
+  if [[ "${cfg_dockerfile}" != "claude-mini" && "${cfg_dockerfile}" != "claude-full" ]]; then
+    printf '%s\n' "http://127.0.0.1:11434" > "${STAGE_DIR}/claude-base-url"
+    chmod u=rw,go= "${STAGE_DIR}/claude-base-url"
+    echo "  Staged a stub claude-base-url (non-claude project — inert for the shared test COPY)"
+    printf '%s\n' "stub-model" > "${STAGE_DIR}/claude-model"
+    chmod u=rw,go= "${STAGE_DIR}/claude-model"
+    echo "  Staged a stub claude-model (non-claude project — inert for the shared test COPY)"
   fi
 
   # Validate host-ports: bare TCP port, 1-65535 (same shape+range rule as the
@@ -675,6 +695,10 @@ echo "  Committed staged artifacts into ${OPENCODE_SANDBOX_DIR}"
 # is built under a separate image tag so it never clobbers the working image.
 # ---------------------------------------------------------------------------
 DOCKERFILE_NAME="${OPENCODE_DOCKERFILE_OVERRIDE:-${cfg_dockerfile}}"
+# The opencode profiles carry the engine prefix (opencode-minimal /
+# opencode-full); the legacy unprefixed names minimal / full resolve to them
+# (older project configs keep working).
+DOCKERFILE_NAME="$(resolve_dockerfile_profile "${DOCKERFILE_NAME}")"
 DOCKERFILE_PATH="${SANDBOX_HOME}/config/Dockerfile.${DOCKERFILE_NAME}"
 if [[ ! -f "${DOCKERFILE_PATH}" ]]; then
   echo "ERROR: 'dockerfile: ${DOCKERFILE_NAME}' does not resolve to an existing file." >&2
@@ -710,19 +734,21 @@ fi
 #                                                              set, dev user,
 #                                                              locales, git hooks,
 #                                                              xdg stub — NO CLI)
-#   ocs-full              from config/full.Dockerfile          (NEUTRAL full dev
+#   ocs-opencode-base     from config/opencode-base.Dockerfile (NEUTRAL full dev
 #                                                              toolchain + pip
 #                                                              stack + pyright —
-#                                                              NO engine CLI)
+#                                                              NO engine CLI; the
+#                                                              opencode chain's
+#                                                              shared full floor)
 #   ocs-opencode-minimal  from config/opencode-minimal.Dockerfile (ocs-base +
 #                                                              opencode CLI)
-#   ocs-opencode-full     from config/opencode-full.Dockerfile    (ocs-full +
+#   ocs-opencode-full     from config/opencode-full.Dockerfile    (ocs-opencode-base +
 #                                                              opencode CLI +
 #                                                              community LSP
 #                                                              plugin)
 #   ocs-pi-minimal        from config/pi-minimal.Dockerfile    (ocs-base + Node +
 #                                                              pi + extensions)
-#   ocs-pi-full           from config/pi.Dockerfile            (ocs-full + Node +
+#   ocs-pi-full           from config/pi.Dockerfile            (ocs-opencode-base + Node +
 #                                                              pi + extensions —
 #                                                              NO opencode CLI)
 #
@@ -730,8 +756,8 @@ fi
 # docker config variables" (squid config/whitelist, host-ports,
 # intranet-endpoints, agent-dns, /opencode-password, entrypoint) — layered on
 # the right base:
-#   Dockerfile.minimal  FROM ocs-opencode-minimal
-#   Dockerfile.full     FROM ocs-opencode-full      <- the big full build is precompiled
+#   Dockerfile.opencode-minimal  FROM ocs-opencode-minimal
+#   Dockerfile.opencode-full     FROM ocs-opencode-full      <- the big full build is precompiled
 #   Dockerfile.pi-mini  FROM ocs-pi-minimal
 #   Dockerfile.pi-full  FROM ocs-pi-full
 #   Dockerfile.test     FROM ${BASE_IMAGE}          (engine base, passed by ocs-test)
@@ -746,7 +772,7 @@ fi
 # Building is a one-time cost per host; the user no longer waits for the
 # shared (or full toolchain) layers on every project.
 # ----------------------------------------------------------------------------
-# Bump whenever config/base.Dockerfile, config/full.Dockerfile,
+# Bump whenever config/base.Dockerfile, config/opencode-base.Dockerfile,
 # config/opencode-minimal.Dockerfile, config/opencode-full.Dockerfile,
 # config/pi-minimal.Dockerfile or config/pi.Dockerfile changes (layer set /
 # structure / opencode version) so a stale cached base gets re-built.
@@ -756,10 +782,10 @@ fi
 # Bumping it (and OCS_BASE_API, since their layer set effectively changes)
 # forces both opencode-chain bases to be rebuilt on the next ocs rebuild.
 #
-# The pi chain rides on the SAME neutral bases (ocs-base / ocs-full) but has
+# The pi chain rides on the SAME neutral bases (ocs-base / ocs-opencode-base) but has
 # its own version constant (OCS_PI_BASE_DEPS): the pi bases are engine-
 # independent (pi needs no opencode CLI) and are NOT driven by OCS_BASE_API —
-# except ocs-pi-full (FROM ocs-full), which stamps
+# except ocs-pi-full (FROM ocs-opencode-base), which stamps
 # ocs-pi-upstream-api == OCS_BASE_API so a bump in the neutral full chain
 # re-bakes it too. The codex/claude chains work the same way
 # (OCS_CODEX_BASE_DEPS / OCS_CLAUDE_BASE_DEPS + the *-full
@@ -780,7 +806,7 @@ OPENCODE_BUILD_VERSION="2.4.4"
 # *label marker* (it names the change it invalidates — the split-of-the-
 # chained-pi-subagents RUN), NOT a package name — do not reuse a real package
 # token here; `lifelines` is a pip package in the neutral full chain
-# (config/full.Dockerfile), not a pi-bake, so it does not belong in this key.
+# (config/opencode-base.Dockerfile), not a pi-bake, so it does not belong in this key.
 OCS_PI_BASE_DEPS="node@v24.22.3,pi@1.8.0,pi-subagents@0.90.0,pi-lens@4.5.3,context-mode@2.2.7,pi-better-edit@2.22.0,@dietrichgebert/ponytail@5.3.3,@juicesharp/rpiv-todo@2.16.0,@juicesharp/rpiv-ask-user-question@2.16.0,pi-goal-x@0.35.6,ripgrep,fd-find,pi-subagents-run-split,neutral-base-chain"
 
 # Single source of the codex/claude bake versions (stamped as the
@@ -958,13 +984,13 @@ ensure_lsp_plugin_tarball() {
 # The pi profiles build two precompiled bases of their own, both layered on
 # the NEUTRAL shared bases:
 #   ocs-pi-minimal — FROM ocs-base + the pi bake (Node, pi-agent tree, extensions)
-#   ocs-pi-full    — FROM ocs-full    + the pi bake
+#   ocs-pi-full    — FROM ocs-opencode-base    + the pi bake
 # They are engine-independent (pi needs no opencode CLI — and the neutral
 # bases carry none, so neither do the pi bases). Their reuse keys are the
 # ocs-pi-* label set (see OCS_PI_BASE_DEPS); ocs-pi-full additionally stamps
 # ocs-pi-upstream-api == OCS_BASE_API so a neutral-chain bump (which re-bakes
-# ocs-full) invalidates it — otherwise a cached ocs-pi-full built FROM the
-# old ocs-full would stay "current".
+# ocs-opencode-base) invalidates it — otherwise a cached ocs-pi-full built FROM the
+# old ocs-opencode-base would stay "current".
 # Like the opencode bases, the labels are stamped via --label at build time
 # (Docker labels do not survive `FROM` — the working images carry none).
 ensure_pi_base_minimal() {
@@ -1020,7 +1046,7 @@ ensure_pi_base_full() {
   # The ocs-pi-full build stamps its own LSP sha? No — the pi chain has no
   # opencode-specific plugin bake (the community LSP plugin lives in
   # ocs-opencode-full); the pi-full chain only needs the pyright server (a
-  # pip bake in ocs-full, covered by OCS_BASE_API via ocs-pi-upstream-api).
+  # pip bake in ocs-opencode-base, covered by OCS_BASE_API via ocs-pi-upstream-api).
   if [[ "${base_uid}" == "${USER_ID}" && "${base_gid}" == "${GROUP_ID}" && "${base_deps}" == "${OCS_PI_BASE_DEPS}" && "${base_upstream}" == "${OCS_BASE_API}" && "${base_locale}" == "${HOST_LOCALES}|${HOST_LOCALE_DEFAULT}" ]]; then
     echo "  ✓ Reusing precompiled pi base image '${tag}' — skipping its shared layers"
     return 0
@@ -1053,11 +1079,11 @@ ensure_pi_base_full() {
 
 # --- codex / claude bases (precompiled, on the SAME neutral bases) -----------
 # Same pattern as the pi bases: one minimal + one full base per engine,
-# both layered on the NEUTRAL shared bases (ocs-base / ocs-full), each with
+# both layered on the NEUTRAL shared bases (ocs-base / ocs-opencode-base), each with
 # its own label set (ocs-codex-* / ocs-claude-* — single source
 # OCS_CODEX_BASE_DEPS / OCS_CLAUDE_BASE_DEPS). The *-full bases additionally
 # stamp ocs-*-upstream-api == OCS_BASE_API so a neutral-chain bump (which
-# re-bakes ocs-full) invalidates them. No per-project artifacts go into the
+# re-bakes ocs-opencode-base) invalidates them. No per-project artifacts go into the
 # bases — the engine CLIs + the Node toolchain are host-shared; the per-
 # project codex config.toml is staged by the tails' build (Dockerfile.
 # codex-mini/codex-full COPY codex-config.toml), never the base.
@@ -1092,7 +1118,7 @@ ensure_engine_base_minimal() {
   local base_log
   base_log="${OPENCODE_SANDBOX_DIR}/docker-build-base.log"
   # NOTE: no OCS_LOCALES build args here — the engine bases inherit the
-  # locale bake from the neutral base (ocs-base / ocs-full), like the pi
+  # locale bake from the neutral base (ocs-base / ocs-opencode-base), like the pi
   # bases. Only USER_ID/GROUP_ID are threaded through.
   if "${CONTAINER_RUNTIME}" build \
     --build-arg "USER_ID=${USER_ID}" \
@@ -1161,23 +1187,27 @@ ensure_engine_base_full() {
 }
 
 # --- Ensure the precompiled bases the profile needs ----------------------------
-# Engine dispatch:
-#   minimal      -> ocs-base + ocs-opencode-minimal
-#   full         -> ocs-base + ocs-full + ocs-opencode-full (the opencode
-#                   CLI + LSP plugin ride on the neutral full toolchain)
-#   pi-mini      -> ocs-base + ocs-pi-minimal
-#   pi-full      -> ocs-base + ocs-full + ocs-pi-full (the pi bake rides on
-#                   the neutral full toolchain — pyright inherited)
-#   codex-mini   -> ocs-base + ocs-codex-minimal
-#   codex-full   -> ocs-base + ocs-full + ocs-codex-full
-#   claude-mini  -> ocs-base + ocs-claude-minimal
-#   claude-full  -> ocs-base + ocs-full + ocs-claude-full
-#   test         -> the project's own engine base (chosen by ocs-test via
-#                   the OCS_TEST_BASE_IMAGE env: `ocs-pi-minimal` for pi
-#                   projects, `ocs-codex-minimal` for codex, `ocs-claude-
-#                   minimal` for claude, `ocs-opencode-minimal` otherwise) —
-#                   the TEST image is FROM it (Dockerfile.test's ARG
-#                   BASE_IMAGE).
+# Engine dispatch (profile names carry the engine prefix; the legacy
+# unprefixed `minimal` / `full` resolve to the opencode profiles via
+# resolve_dockerfile_profile in bin/shared):
+#   opencode-minimal -> ocs-base + ocs-opencode-minimal
+#   opencode-full    -> ocs-base + ocs-opencode-base + ocs-opencode-full (the
+#                       opencode CLI + LSP plugin ride on the shared full
+#                       toolchain floor)
+#   pi-mini          -> ocs-base + ocs-pi-minimal
+#   pi-full          -> ocs-base + ocs-opencode-base + ocs-pi-full (the pi
+#                       bake rides on the shared full toolchain — pyright
+#                       inherited)
+#   codex-mini       -> ocs-base + ocs-codex-minimal
+#   codex-full       -> ocs-base + ocs-opencode-base + ocs-codex-full
+#   claude-mini      -> ocs-base + ocs-claude-minimal
+#   claude-full      -> ocs-base + ocs-opencode-base + ocs-claude-full
+#   test             -> the project's own engine base (chosen by ocs-test via
+#                       the OCS_TEST_BASE_IMAGE env: `ocs-pi-minimal` for pi
+#                       projects, `ocs-codex-minimal` for codex, `ocs-claude-
+#                       minimal` for claude, `ocs-opencode-minimal` otherwise) —
+#                       the TEST image is FROM it (Dockerfile.test's ARG
+#                       BASE_IMAGE).
 case "${DOCKERFILE_NAME}" in
   pi-mini)
     ensure_base_image "ocs-base" "${SANDBOX_HOME}/config/base.Dockerfile"
@@ -1185,7 +1215,7 @@ case "${DOCKERFILE_NAME}" in
     ;;
   pi-full)
     ensure_base_image "ocs-base" "${SANDBOX_HOME}/config/base.Dockerfile"
-    ensure_base_image "ocs-full" "${SANDBOX_HOME}/config/full.Dockerfile"
+    ensure_base_image "ocs-opencode-base" "${SANDBOX_HOME}/config/opencode-base.Dockerfile"
     ensure_pi_base_full "ocs-pi-full" "${SANDBOX_HOME}/config/pi.Dockerfile"
     ;;
   codex-mini)
@@ -1194,7 +1224,7 @@ case "${DOCKERFILE_NAME}" in
     ;;
   codex-full)
     ensure_base_image "ocs-base" "${SANDBOX_HOME}/config/base.Dockerfile"
-    ensure_base_image "ocs-full" "${SANDBOX_HOME}/config/full.Dockerfile"
+    ensure_base_image "ocs-opencode-base" "${SANDBOX_HOME}/config/opencode-base.Dockerfile"
     ensure_engine_base_full "codex" "ocs-codex-full" "${SANDBOX_HOME}/config/codex.Dockerfile"
     ;;
   claude-mini)
@@ -1203,7 +1233,7 @@ case "${DOCKERFILE_NAME}" in
     ;;
   claude-full)
     ensure_base_image "ocs-base" "${SANDBOX_HOME}/config/base.Dockerfile"
-    ensure_base_image "ocs-full" "${SANDBOX_HOME}/config/full.Dockerfile"
+    ensure_base_image "ocs-opencode-base" "${SANDBOX_HOME}/config/opencode-base.Dockerfile"
     ensure_engine_base_full "claude" "ocs-claude-full" "${SANDBOX_HOME}/config/claude.Dockerfile"
     ;;
   test)
@@ -1226,9 +1256,9 @@ case "${DOCKERFILE_NAME}" in
         ;;
     esac
     ;;
-  full)
+  opencode-full)
     ensure_base_image "ocs-base" "${SANDBOX_HOME}/config/base.Dockerfile"
-    ensure_base_image "ocs-full" "${SANDBOX_HOME}/config/full.Dockerfile"
+    ensure_base_image "ocs-opencode-base" "${SANDBOX_HOME}/config/opencode-base.Dockerfile"
     _lsp_sha="$(ensure_lsp_plugin_tarball)"
     ensure_base_image "ocs-opencode-full" "${SANDBOX_HOME}/config/opencode-full.Dockerfile" "${_lsp_sha}"
     ;;

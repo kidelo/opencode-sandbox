@@ -166,17 +166,23 @@ elif [[ "${ENGINE}" == "codex" ]]; then
   # ro-bound config.toml; --dangerously-bypass-approvals-and-sandbox +
   # --skip-git-repo-check mirror the ocs-run door (the test container is
   # already sandboxed by the harness). TMPDIR keeps codex's PATH helper
-  # binaries out of /tmp (it refuses those — see bin/ocs-run).
+  # binaries out of /tmp (it refuses those — see bin/ocs-run). --no-daemon
+  # (BEFORE the exec subcommand) mirrors the door: the daemon path spawns a
+  # background app-server that writes under $CODEX_HOME and can fail with
+  # ENOSPC in the sandbox; the one-shot turn does not need it.
   (
     cd "${AGENT_WS}"
     timeout "${AGENT_TIMEOUT}" env TMPDIR=/home/dev/.codex-tmp CODEX_HOME="/home/dev/.codex" \
-      /opt/ocs/codex/bin/codex exec --dangerously-bypass-approvals-and-sandbox \
+      /opt/ocs/codex/bin/codex --no-daemon exec --dangerously-bypass-approvals-and-sandbox \
       --skip-git-repo-check "${PROMPT}" < /dev/null > "${LOG_FILE}" 2>&1
   )
 elif [[ "${ENGINE}" == "claude" ]]; then
   # claude one-shot door form: `claude -p` runs a single non-interactive turn.
   # ANTHROPIC_BASE_URL / ANTHROPIC_AUTH_TOKEN / ANTHROPIC_API_KEY come from
-  # the entrypoint's exports (env-only engine — no config bake).
+  # the entrypoint's exports (env-only engine — no config bake). The
+  # ANTHROPIC_DEFAULT_*_MODEL aliases + CLAUDE_CODE_MAX_CONTEXT_TOKENS are
+  # exported by the entrypoint from /etc/claude-model — without them claude
+  # requests Anthropic model names the ollama endpoint does not serve.
   (
     cd "${AGENT_WS}"
     timeout "${AGENT_TIMEOUT}" env ANTHROPIC_BASE_URL="$(cat /etc/claude-base-url 2>/dev/null || true)" \

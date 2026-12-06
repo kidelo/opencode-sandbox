@@ -54,7 +54,7 @@ ARG HARNESS_HOST_PORT=8766
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
 # --- profile-specific apt (network analysis + jq) --------------------------
-# Network-analysis toolbox — NOT in the base (no jq in ocs-base/ocs-full or the
+# Network-analysis toolbox — NOT in the base (no jq in ocs-base/ocs-opencode-base or the
 # engine bases). Already in the engine base (do NOT re-declare): build-essential, curl,
 #   ca-certificates, git, xdg-utils, gosu, procps, squid, iptables,
 #   iputils-ping, netcat-openbsd, dnsutils, whois.
@@ -131,6 +131,17 @@ RUN chown "${USER_ID}:${GROUP_ID}" /opt/ocs/codex/config.toml \
 COPY claude-base-url /etc/claude-base-url
 RUN chown "${USER_ID}:${GROUP_ID}" /etc/claude-base-url \
     && chmod 0644 /etc/claude-base-url
+# --- per-project claude model id (claude test images only) ------------------
+# claude-model is staged into the build context ONLY for claude projects
+# (bin/ocs-rebuild-container stages it for claude-mini/claude-full; a stub
+# exists for every project so this COPY can stay unconditional like the two
+# above). The entrypoint reads it at /etc/claude-model and exports the
+# ANTHROPIC_DEFAULT_*_MODEL aliases for the claude CLI (claude is env-only —
+# without the aliases it requests Anthropic model names ollama does not
+# serve). Non-claude test images have no claude binary and never read it.
+COPY claude-model /etc/claude-model
+RUN chown "${USER_ID}:${GROUP_ID}" /etc/claude-model \
+    && chmod 0644 /etc/claude-model
 # Landing dir for the volume-mount test case (case 14). NOTE: this dir
 # existing/writable in the image alone is NOT proof of the -v mount —
 # ocs-test detects the mount via the sentinel file the runner writes

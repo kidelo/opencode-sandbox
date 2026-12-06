@@ -15,7 +15,7 @@
 # file adds ONLY the pi-specific layers: ripgrep + fd-find (pi tooling), the
 # prebuilt Node.js toolchain, and the pi-agent managed tree + extensions.
 # The pi-full chain (`config/pi.Dockerfile`) is the counterpart: it rides on
-# ocs-full (the full toolchain) instead of re-implementing it.
+# ocs-opencode-base (the full toolchain) instead of re-implementing it.
 #
 # DELIBERATELY INDEPENDENT of the opencode chain: pi needs NO opencode CLI,
 # and ocs-base carries none — so neither does this base.

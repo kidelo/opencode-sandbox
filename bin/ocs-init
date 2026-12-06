@@ -5,12 +5,12 @@ set -euo pipefail
 #
 #   ocs init <name>                       # interactive (default)
 #   ocs init -y <name>                    # no prompts, accept all defaults
-#   ocs init -y --dockerfile full <name>  # pick a profile non-interactively
+#   ocs init -y --dockerfile opencode-full <name>  # pick a profile non-interactively
 #   ocs init -y --no-build <name>         # skip the initial image build
 #
 # Flags (before or after the name; the first non-flag is the project name):
 #   -y, --yes                non-interactive: accept every default (no prompts)
-#   -p, --dockerfile <name>  image profile (minimal|full|… a Dockerfile.<name>)
+#   -p, --dockerfile <name>  image profile (opencode-minimal|opencode-full|… a Dockerfile.<name>)
 #   --no-build               do not build the image at the end
 #   -h, --help               show this help
 
@@ -29,7 +29,7 @@ ARGS=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
     -y|--yes)                ASSUME_YES=1; shift ;;
-    -p|--dockerfile)         PROFILE_FLAG="${2:?--dockerfile needs a value (e.g. minimal|full)}"; shift 2 ;;
+    -p|--dockerfile)         PROFILE_FLAG="${2:?--dockerfile needs a value (e.g. opencode-minimal|opencode-full)}"; shift 2 ;;
     --dockerfile=*)          PROFILE_FLAG="${1#--dockerfile=}"; shift ;;
     --no-build)              NO_BUILD=1; shift ;;
     -h|--help)
@@ -252,7 +252,7 @@ if [[ ${#PROFILE_NAMES[@]} -eq 0 ]]; then
 fi
 for p in "${PROFILE_NAMES[@]}"; do echo "    - ${p}"; done
 
-DEFAULT_PROFILE="minimal"
+DEFAULT_PROFILE="opencode-minimal"
 # Fall back to the first available profile if the default is not selectable.
 if [[ " ${PROFILE_NAMES[*]} " != *" ${DEFAULT_PROFILE} "* ]]; then
   DEFAULT_PROFILE="${PROFILE_NAMES[0]}"
