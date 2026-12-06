@@ -2,13 +2,13 @@
 # Dockerfile.pi-full — thin per-project tail for the pi one-shot door (full).
 #
 # Builds on the precompiled "full pi" base image `ocs-pi-full`
-# (config/pi.Dockerfile = the neutral `ocs-opencode-base` + Node + pi, created by
+# (config/pi.Dockerfile = the neutral `ocs-full` + Node + pi, created by
 # `ocs rebuild` before this file is built). That base already carries: the
-# neutral `ocs-base` harness floor + the full dev toolchain (`ocs-opencode-base`:
+# neutral `ocs-base` harness floor + the full dev toolchain (`ocs-full`:
 # shellcheck, CSV/OCR/PDF/graphviz/fonts/… + the large pip data/office/sci
 # stack) PLUS the prebuilt Node.js toolchain + the baked pi-agent managed
 # tree (pi CLI + pi-subagents + pi-lens — so `pi --print --offline` resolves
-# the model with no internet). It carries NO opencode CLI (ocs-opencode-base is
+# the model with no internet). It carries NO opencode CLI (ocs-full is
 # engine-neutral). Extra plugins via the per-project `pi-plugins:` key
 # (baked at build time by the block below). `models.json` is per-project,
 # baked from the PI_BASE_URL build arg — see the block below.
@@ -22,7 +22,7 @@
 # entrypoint pi-guards the password block line (it never reads /opencode-
 # password for pi).
 #
-# Layers: python:3.13-slim-bookworm <- ocs-base <- ocs-opencode-base <- ocs-pi-full
+# Layers: python:3.13-slim-bookworm <- ocs-base <- ocs-full <- ocs-pi-full
 #          <- THIS (tail)
 # ==========================================================================
 

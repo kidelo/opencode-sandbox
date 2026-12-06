@@ -6,7 +6,8 @@ The **living** release document for the `opencode-sandbox` fork.
 release (see AGENTS.md → "Release notes"). When publishing on GitHub: paste
 the newest section into the release body and tag `RELEASE_v<X.Y>-KIDELO`.
 
-Last published GitHub releases: `RELEASE_V0.27-KIDELO` (2026-12-06),
+Last published GitHub releases: `RELEASE_V0.28-KIDELO` (2026-12-06),
+`RELEASE_V0.27-KIDELO` (2026-12-06),
 `RELEASE_V0.26-KIDELO` (2026-12-06),
 `RELEASE_V0.25-KIDELO` (2026-12-06),
 `RELEASE_V0.24-KIDELO` (2026-12-06),
@@ -29,6 +30,37 @@ Last published GitHub releases: `RELEASE_V0.27-KIDELO` (2026-12-06),
 (the latter five all 2026-11-03); v0.7.1 ships in the v0.7.2 push.
 Releases v0.2–v0.6 below are local milestones shipped in the repo without
 GitHub release tags.
+
+---
+
+## v0.28 — base-image rename `ocs-opencode-base` → `ocs-full` + the rebuild policy summary's stale `model=shared`
+
+**Highlights**
+
+- **The neutral full base image is renamed `ocs-opencode-base` → `ocs-full`.** The name was misleading: the level is engine-neutral by construction ("NO engine CLI" — its own Dockerfile header says so), but "opencode" in the name made users expect an opencode-only base (a `claude-full` rebuild printing "Building precompiled base image 'ocs-opencode-base'" read like a bug). `ocs-full` says what it is: the shared full toolchain floor every `*-full` chain stands on. Renamed across all ten base Dockerfiles + comments, the `ensure_base_image` dispatch in `bin/ocs-rebuild-container`, and the docs (README/AGENTS/ARCHITECTURE). The Dockerfile file itself stays `config/opencode-base.Dockerfile` (its `Dockerfile.*`-glob-excluded name is not the image name).
+- **Cache-invalidation bump: `OCS_BASE_API` 17 → 18.** A host that carried a pre-v0.23 cached `ocs-full` image (the name existed back then for the same neutral level — v0.23 renamed it to `ocs-opencode-base`, this release renames it back) would otherwise reuse that stale image under the new tag. The bump makes `ensure_base_image` re-bake every full chain once per host after the pull.
+- **The rebuild policy summary no longer prints `model=shared`.** The pre-v0.27 default of the summary line named the removed `OPENCODE_MODEL` constant ("the shared default") — since v0.27 it printed the literal `shared` when the project's `model:` key was unset, naming nothing. It now falls back to the jsonc top-level `model` pin (`jsonc_model()` in `bin/shared` — the same fallback `ocs-run`/`ocs-interactive` use), so the summary shows the model that actually applies.
+
+### Breaking changes
+
+- The base image tag changes: hosts with a cached `ocs-opencode-base` (or a pre-v0.23 `ocs-full`) re-bake once (the `OCS_BASE_API` bump forces it — the old tag simply becomes an unused dangling image until `docker image prune` or the next `ocs kill`). No project config, no docker object name outside the base layer, no user-visible command change.
+
+### Upgrade steps
+
+- `git pull`; the next `ocs rebuild` of any `*-full` project re-bakes `ocs-full` once (the `OCS_BASE_API` bump invalidates the cached bases). A `*-minimal` project rebuild is unaffected (it never builds the full base).
+
+### Verification
+
+- `shellcheck ocs bin/* bin/shared docker/entrypoint.sh` → clean; `bash -n` on the touched scripts → clean
+- Real `ocs rebuild test01` (pi-mini) on the dev host: policy summary now prints `model=ollama/hf.co/bartowski/Qwen4-35B-A3B-GGUF:Qwen4-35B-A3B-IQ3_XXS.gguf` (was `model=shared`)
+- Real `ocs rebuild pifulltest` (temp pi-full project): `ocs-full` re-baked under the new tag, `ocs-pi-full` + tail built — the full chain works end-to-end with the new name
+- Full `ocs test` suites re-run on all four engines: opencode 29/0/2, pi 29/0/2, codex 29/0/2, claude 27/0/4 — all green
+
+### Release metadata (v0.28)
+
+- **Base:** `0c2b277` (the `model=shared` fix commit)
+- **Files changed:** `bin/ocs-rebuild-container` (`ensure_base_image` dispatch + comments, `OCS_BASE_API` 17→18), `config/opencode-base.Dockerfile` + the nine other base/profile Dockerfiles (FROM lines + comments), `README.md`, `AGENTS.md`, `config/ARCHITECTURE.md`, `RELEASE_NOTES.md` (this section)
+- **Tag (published):** `RELEASE_V0.28-KIDELO` (2026-12-06)
 
 ---
 
@@ -1553,6 +1585,7 @@ install — the container keeps being the only place OpenCode runs.
 
 | Release | Theme | Tag |
 |---|---|---|
+| **v0.28** | **base-image rename `ocs-opencode-base` → `ocs-full`** — the neutral full base said "opencode" but carries NO engine CLI by construction (a claude-full rebuild printing it read like a bug); renamed across all ten base Dockerfiles + `ensure_base_image` dispatch + docs; `OCS_BASE_API` 17→18 so a pre-v0.23 cached `ocs-full` on a host is re-baked; the rebuild policy summary prints the jsonc model pin instead of the stale `model=shared` literal (the removed `OPENCODE_MODEL` wording) | `RELEASE_V0.28-KIDELO` (published) |
 | **v0.27** | **jsonc = single source for the model endpoint** — `config/opencode.jsonc` (`providers.ollama.settings.baseURL` + catalog + `model` pin) drives all four engines; the `pi-base-url:`/`codex-base-url:`/`claude-base-url:` yaml keys are removed completely (no legacy aliases); endpoint host:port auto-allowed through the firewall (appended to derived `intranet-endpoints.txt`); `OPENCODE_MODEL` constant removed — `ocs run`/`tui` fallback is the jsonc `model` pin (`jsonc_model()`); `ocs init` keeps only the endpoint-allowlist convenience; docs synced | `RELEASE_V0.27-KIDELO` (published) |
 | **v0.26** | **removed the opencode-only web doors** — `ocs web` / `ocs web-auth` / `ocs terminal` gone (they only ever served opencode projects and the browser-UI workflow never fit the one-shot door model; pi/codex/claude already hard-refused them): dispatcher arms + help, the three `bin/ocs-*` implementations, `ocs-interactive`'s TTY hint, entrypoint comment; README/AGENTS synced; `ocs start` stays as the web container door | `RELEASE_V0.26-KIDELO` (published) |
 | **v0.25** | **v0.24 review follow-ups** — case 30's inline JSONC scanner got the column-0 comment guard (the v0.24 fix covered only the three `bin/shared` copies; a catalog with a column-0 `//` comment made case 30 fail with a false "catalog is empty"); README.md's three stale claude-pin descriptions synced to the v0.23 behavior (the `claude-model` artifact — the `model:` key normalized to a bare ollama id, else the first catalog id; `OPENCODE_MODEL` is the `ocs run` fallback only) | `RELEASE_V0.25-KIDELO` (published) |

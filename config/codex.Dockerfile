@@ -4,17 +4,17 @@
 # NOT a selectable profile (name does not match the Dockerfile.* glob).
 # `ocs rebuild` builds it into the local image `ocs-codex-full` BEFORE a
 # `codex-full` profile build. It inherits EVERYTHING expensive that codex
-# needs from `ocs-opencode-base` (the NEUTRAL full dev toolchain apt set + the large
+# needs from `ocs-full` (the NEUTRAL full dev toolchain apt set + the large
 # pip data/office/PDF/OCR/sci stack — config/opencode-base.Dockerfile, NO engine CLI),
 # so this file does NOT re-run any of that — it only adds the codex-specific
 # bake: the prebuilt Node.js toolchain + the pinned codex CLI. (The ollama
 # provider config — config.toml — is per-project, baked by the codex-full tail
 # from the CODEX_BASE_URL build arg.)
 #
-# DELIBERATELY carries NO opencode/pi CLI: ocs-opencode-base is engine-neutral, so the
+# DELIBERATELY carries NO opencode/pi CLI: ocs-full is engine-neutral, so the
 # codex chain never inherits other engines' tooling.
 #
-# Layers: python:3.13-slim-bookworm <- ocs-base <- ocs-opencode-base <- ocs-codex-full
+# Layers: python:3.13-slim-bookworm <- ocs-base <- ocs-full <- ocs-codex-full
 #          <- Dockerfile.codex-full (per-project tail)
 #
 # Rebuilt automatically when OCS_CODEX_BASE_DEPS changes (bump in
@@ -23,7 +23,7 @@
 # host uid:gid changes (stamped via --label, single source: the script).
 # ==========================================================================
 
-FROM ocs-opencode-base
+FROM ocs-full
 
 # USER_ID/GROUP_ID: the dev user already exists in ocs-base with these IDs.
 # The script stamps the codex-base reuse labels on this image (single source:

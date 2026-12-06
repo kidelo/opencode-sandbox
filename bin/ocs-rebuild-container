@@ -697,7 +697,7 @@ fi
 #                                                              set, dev user,
 #                                                              locales, git hooks,
 #                                                              xdg stub — NO CLI)
-#   ocs-opencode-base     from config/opencode-base.Dockerfile (NEUTRAL full dev
+#   ocs-full     from config/opencode-base.Dockerfile (NEUTRAL full dev
 #                                                              toolchain + pip
 #                                                              stack + pyright —
 #                                                              NO engine CLI; the
@@ -705,13 +705,13 @@ fi
 #                                                              shared full floor)
 #   ocs-opencode-minimal  from config/opencode-minimal.Dockerfile (ocs-base +
 #                                                              opencode CLI)
-#   ocs-opencode-full     from config/opencode-full.Dockerfile    (ocs-opencode-base +
+#   ocs-opencode-full     from config/opencode-full.Dockerfile    (ocs-full +
 #                                                              opencode CLI +
 #                                                              community LSP
 #                                                              plugin)
 #   ocs-pi-minimal        from config/pi-minimal.Dockerfile    (ocs-base + Node +
 #                                                              pi + extensions)
-#   ocs-pi-full           from config/pi.Dockerfile            (ocs-opencode-base + Node +
+#   ocs-pi-full           from config/pi.Dockerfile            (ocs-full + Node +
 #                                                              pi + extensions —
 #                                                              NO opencode CLI)
 #
@@ -745,15 +745,15 @@ fi
 # Bumping it (and OCS_BASE_API, since their layer set effectively changes)
 # forces both opencode-chain bases to be rebuilt on the next ocs rebuild.
 #
-# The pi chain rides on the SAME neutral bases (ocs-base / ocs-opencode-base) but has
+# The pi chain rides on the SAME neutral bases (ocs-base / ocs-full) but has
 # its own version constant (OCS_PI_BASE_DEPS): the pi bases are engine-
 # independent (pi needs no opencode CLI) and are NOT driven by OCS_BASE_API —
-# except ocs-pi-full (FROM ocs-opencode-base), which stamps
+# except ocs-pi-full (FROM ocs-full), which stamps
 # ocs-pi-upstream-api == OCS_BASE_API so a bump in the neutral full chain
 # re-bakes it too. The codex/claude chains work the same way
 # (OCS_CODEX_BASE_DEPS / OCS_CLAUDE_BASE_DEPS + the *-full
 # ocs-<engine>-upstream-api stamp).
-OCS_BASE_API="17"
+OCS_BASE_API="18"
 OPENCODE_BUILD_VERSION="2.4.4"
 # Single source of the pi-bake stack version (stamped as the ocs-pi-deps label
 # and checked in the pi-base reuse keys): the pi CLI + extra plugins baked
@@ -947,13 +947,13 @@ ensure_lsp_plugin_tarball() {
 # The pi profiles build two precompiled bases of their own, both layered on
 # the NEUTRAL shared bases:
 #   ocs-pi-minimal — FROM ocs-base + the pi bake (Node, pi-agent tree, extensions)
-#   ocs-pi-full    — FROM ocs-opencode-base    + the pi bake
+#   ocs-pi-full    — FROM ocs-full    + the pi bake
 # They are engine-independent (pi needs no opencode CLI — and the neutral
 # bases carry none, so neither do the pi bases). Their reuse keys are the
 # ocs-pi-* label set (see OCS_PI_BASE_DEPS); ocs-pi-full additionally stamps
 # ocs-pi-upstream-api == OCS_BASE_API so a neutral-chain bump (which re-bakes
-# ocs-opencode-base) invalidates it — otherwise a cached ocs-pi-full built FROM the
-# old ocs-opencode-base would stay "current".
+# ocs-full) invalidates it — otherwise a cached ocs-pi-full built FROM the
+# old ocs-full would stay "current".
 # Like the opencode bases, the labels are stamped via --label at build time
 # (Docker labels do not survive `FROM` — the working images carry none).
 ensure_pi_base_minimal() {
@@ -1009,7 +1009,7 @@ ensure_pi_base_full() {
   # The ocs-pi-full build stamps its own LSP sha? No — the pi chain has no
   # opencode-specific plugin bake (the community LSP plugin lives in
   # ocs-opencode-full); the pi-full chain only needs the pyright server (a
-  # pip bake in ocs-opencode-base, covered by OCS_BASE_API via ocs-pi-upstream-api).
+  # pip bake in ocs-full, covered by OCS_BASE_API via ocs-pi-upstream-api).
   if [[ "${base_uid}" == "${USER_ID}" && "${base_gid}" == "${GROUP_ID}" && "${base_deps}" == "${OCS_PI_BASE_DEPS}" && "${base_upstream}" == "${OCS_BASE_API}" && "${base_locale}" == "${HOST_LOCALES}|${HOST_LOCALE_DEFAULT}" ]]; then
     echo "  ✓ Reusing precompiled pi base image '${tag}' — skipping its shared layers"
     return 0
@@ -1042,11 +1042,11 @@ ensure_pi_base_full() {
 
 # --- codex / claude bases (precompiled, on the SAME neutral bases) -----------
 # Same pattern as the pi bases: one minimal + one full base per engine,
-# both layered on the NEUTRAL shared bases (ocs-base / ocs-opencode-base), each with
+# both layered on the NEUTRAL shared bases (ocs-base / ocs-full), each with
 # its own label set (ocs-codex-* / ocs-claude-* — single source
 # OCS_CODEX_BASE_DEPS / OCS_CLAUDE_BASE_DEPS). The *-full bases additionally
 # stamp ocs-*-upstream-api == OCS_BASE_API so a neutral-chain bump (which
-# re-bakes ocs-opencode-base) invalidates them. No per-project artifacts go into the
+# re-bakes ocs-full) invalidates them. No per-project artifacts go into the
 # bases — the engine CLIs + the Node toolchain are host-shared; the per-
 # project codex config.toml is staged by the tails' build (Dockerfile.
 # codex-mini/codex-full COPY codex-config.toml), never the base.
@@ -1081,7 +1081,7 @@ ensure_engine_base_minimal() {
   local base_log
   base_log="${OPENCODE_SANDBOX_DIR}/docker-build-base.log"
   # NOTE: no OCS_LOCALES build args here — the engine bases inherit the
-  # locale bake from the neutral base (ocs-base / ocs-opencode-base), like the pi
+  # locale bake from the neutral base (ocs-base / ocs-full), like the pi
   # bases. Only USER_ID/GROUP_ID are threaded through.
   if "${CONTAINER_RUNTIME}" build \
     --build-arg "USER_ID=${USER_ID}" \
@@ -1154,17 +1154,17 @@ ensure_engine_base_full() {
 # unprefixed `minimal` / `full` resolve to the opencode profiles via
 # resolve_dockerfile_profile in bin/shared):
 #   opencode-minimal -> ocs-base + ocs-opencode-minimal
-#   opencode-full    -> ocs-base + ocs-opencode-base + ocs-opencode-full (the
+#   opencode-full    -> ocs-base + ocs-full + ocs-opencode-full (the
 #                       opencode CLI + LSP plugin ride on the shared full
 #                       toolchain floor)
 #   pi-mini          -> ocs-base + ocs-pi-minimal
-#   pi-full          -> ocs-base + ocs-opencode-base + ocs-pi-full (the pi
+#   pi-full          -> ocs-base + ocs-full + ocs-pi-full (the pi
 #                       bake rides on the shared full toolchain — pyright
 #                       inherited)
 #   codex-mini       -> ocs-base + ocs-codex-minimal
-#   codex-full       -> ocs-base + ocs-opencode-base + ocs-codex-full
+#   codex-full       -> ocs-base + ocs-full + ocs-codex-full
 #   claude-mini      -> ocs-base + ocs-claude-minimal
-#   claude-full      -> ocs-base + ocs-opencode-base + ocs-claude-full
+#   claude-full      -> ocs-base + ocs-full + ocs-claude-full
 #   test             -> the project's own engine base (chosen by ocs-test via
 #                       the OCS_TEST_BASE_IMAGE env: `ocs-pi-minimal` for pi
 #                       projects, `ocs-codex-minimal` for codex, `ocs-claude-
@@ -1178,7 +1178,7 @@ case "${DOCKERFILE_NAME}" in
     ;;
   pi-full)
     ensure_base_image "ocs-base" "${SANDBOX_HOME}/config/base.Dockerfile"
-    ensure_base_image "ocs-opencode-base" "${SANDBOX_HOME}/config/opencode-base.Dockerfile"
+    ensure_base_image "ocs-full" "${SANDBOX_HOME}/config/opencode-base.Dockerfile"
     ensure_pi_base_full "ocs-pi-full" "${SANDBOX_HOME}/config/pi.Dockerfile"
     ;;
   codex-mini)
@@ -1187,7 +1187,7 @@ case "${DOCKERFILE_NAME}" in
     ;;
   codex-full)
     ensure_base_image "ocs-base" "${SANDBOX_HOME}/config/base.Dockerfile"
-    ensure_base_image "ocs-opencode-base" "${SANDBOX_HOME}/config/opencode-base.Dockerfile"
+    ensure_base_image "ocs-full" "${SANDBOX_HOME}/config/opencode-base.Dockerfile"
     ensure_engine_base_full "codex" "ocs-codex-full" "${SANDBOX_HOME}/config/codex.Dockerfile"
     ;;
   claude-mini)
@@ -1196,7 +1196,7 @@ case "${DOCKERFILE_NAME}" in
     ;;
   claude-full)
     ensure_base_image "ocs-base" "${SANDBOX_HOME}/config/base.Dockerfile"
-    ensure_base_image "ocs-opencode-base" "${SANDBOX_HOME}/config/opencode-base.Dockerfile"
+    ensure_base_image "ocs-full" "${SANDBOX_HOME}/config/opencode-base.Dockerfile"
     ensure_engine_base_full "claude" "ocs-claude-full" "${SANDBOX_HOME}/config/claude.Dockerfile"
     ;;
   test)
@@ -1221,7 +1221,7 @@ case "${DOCKERFILE_NAME}" in
     ;;
   opencode-full)
     ensure_base_image "ocs-base" "${SANDBOX_HOME}/config/base.Dockerfile"
-    ensure_base_image "ocs-opencode-base" "${SANDBOX_HOME}/config/opencode-base.Dockerfile"
+    ensure_base_image "ocs-full" "${SANDBOX_HOME}/config/opencode-base.Dockerfile"
     _lsp_sha="$(ensure_lsp_plugin_tarball)"
     ensure_base_image "ocs-opencode-full" "${SANDBOX_HOME}/config/opencode-full.Dockerfile" "${_lsp_sha}"
     ;;

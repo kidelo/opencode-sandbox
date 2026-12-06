@@ -1,9 +1,9 @@
 # ==========================================================================
-# opencode-base.Dockerfile — precompiled opencode-chain "full" base
-# (ocs-opencode-base).
+# opencode-base.Dockerfile — precompiled NEUTRAL "full" base
+# (ocs-full).
 #
 # NOT a selectable profile (name does not match the Dockerfile.* glob).
-# `ocs rebuild` builds it into the local image `ocs-opencode-base` BEFORE a
+# `ocs rebuild` builds it into the local image `ocs-full` BEFORE a
 # `opencode-full`/`pi-full`/`codex-full`/`claude-full` profile build, so the
 # expensive full toolchain (the dev apt set + the large pip
 # data/office/PDF/OCR/sci stack) is installed ONCE per host and reused by
@@ -13,13 +13,13 @@
 # base carries NO engine CLI (no opencode, no pi, no codex, no claude) and NO
 # plugin bake. It is the shared "full toolchain" floor that ALL full chains
 # stand on:
-#   - ocs-opencode-full (config/opencode-full.Dockerfile) = ocs-opencode-base + opencode CLI + LSP plugin
-#   - ocs-pi-full       (config/pi.Dockerfile)             = ocs-opencode-base + Node + pi
-#   - ocs-codex-full    (config/codex.Dockerfile)          = ocs-opencode-base + Node + codex
-#   - ocs-claude-full   (config/claude.Dockerfile)         = ocs-opencode-base + Node + claude
-# Together ocs-base + ocs-opencode-base make the full toolchain a 2-level
+#   - ocs-opencode-full (config/opencode-full.Dockerfile) = ocs-full + opencode CLI + LSP plugin
+#   - ocs-pi-full       (config/pi.Dockerfile)             = ocs-full + Node + pi
+#   - ocs-codex-full    (config/codex.Dockerfile)          = ocs-full + Node + codex
+#   - ocs-claude-full   (config/claude.Dockerfile)         = ocs-full + Node + claude
+# Together ocs-base + ocs-full make the full toolchain a 2-level
 # precompile:
-#   python:3.13-slim-bookworm  <-  ocs-base  <-  ocs-opencode-base  <-  engine base  <-  Dockerfile.<profile> (tail)
+#   python:3.13-slim-bookworm  <-  ocs-base  <-  ocs-full  <-  engine base  <-  Dockerfile.<profile> (tail)
 #
 # The pyright pip package stays here (engine-neutral): pi-lens auto-detects
 # pyright-langserver in EVERY full chain, and the opencode LSP plugin drives
