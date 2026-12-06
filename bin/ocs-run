@@ -117,8 +117,12 @@ if [[ -n "${PI_IMAGE:-}" ]]; then
   MODEL="${OPENCODE_MODEL}"
 elif [[ -n "${CODEX_IMAGE:-}" || -n "${CLAUDE_IMAGE:-}" ]]; then
   # codex/claude: the `model:` key is the pin (codex: --model; claude: --model
-  # on `claude -p`), falling back to the shared constant like opencode.
+  # on `claude -p`), falling back to the shared constant like opencode. Both
+  # engines talk to the ollama server with the BARE catalog id — normalize a
+  # provider-qualified pin (ollama/<id>) the same way the claude-model
+  # artifact derivation does, so door flag and artifact never disagree.
   MODEL="${POLICY_MODEL:-${OPENCODE_MODEL}}"
+  MODEL="$(canonicalize_ollama_id "${MODEL}")"
 else
   MODEL="${POLICY_MODEL:-${OPENCODE_MODEL}}"
   # opencode model references are provider-qualified: `-m ollama/<catalog id>`

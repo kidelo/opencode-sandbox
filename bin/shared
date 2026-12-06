@@ -348,8 +348,11 @@ for line in raw.split("\n"):
             continue
         if ch == "/" and (i == 0 or line[i - 1] == "/"):
             # We broke on the SECOND "/" of "//" (at index i), so the comment
-            # starts at i-1. Keep everything BEFORE the first slash.
-            comment_at = i - 1  # comment starts here; drop "//"+the rest of the line
+            # starts at i-1. Keep everything BEFORE the first slash. A comment
+            # at column 0 breaks on the FIRST "/" (i == 0): comment_at must be
+            # 0 (drop the whole line) — i-1 would be -1 and line[:-1] keeps
+            # almost the whole comment (invalid JSON).
+            comment_at = i - 1 if i > 0 else 0
             break
     cleaned_lines.append(line[:comment_at])
 
@@ -415,7 +418,14 @@ PYEOF
 canonicalize_ollama_id() {
   local mid="$1"
   mid="${mid%%#*}"                 # drop #variant
-  mid="${mid#*/}"                  # drop leading provider/
+  # Strip ONLY a leading "ollama/" provider prefix (same rule as the python
+  # canonicalize() in the pi/codex transforms). A bare "${mid#*/}" would eat
+  # the "hf.co/" of slash-containing ollama tags (e.g.
+  # hf.co/bartowski/Qwen4-...gguf -> bartowski/Qwen4-...), which the server
+  # does not serve.
+  if [[ "${mid}" == ollama/* ]]; then
+    mid="${mid#ollama/}"
+  fi
   printf '%s' "${mid}"
 }
 
@@ -467,7 +477,9 @@ for line in raw.split("\n"):
             in_str = True
             continue
         if ch == "/" and (i == 0 or line[i - 1] == "/"):
-            comment_at = i - 1
+            # Column-0 "//" breaks on the FIRST slash: comment_at 0 (drop the
+            # whole line); i-1 would be -1 and line[:-1] keeps the comment.
+            comment_at = i - 1 if i > 0 else 0
             break
     cleaned_lines.append(line[:comment_at])
 
@@ -593,7 +605,9 @@ for line in raw.split("\n"):
             in_str = True
             continue
         if ch == "/" and (i == 0 or line[i - 1] == "/"):
-            comment_at = i - 1
+            # Column-0 "//" breaks on the FIRST slash: comment_at 0 (drop the
+            # whole line); i-1 would be -1 and line[:-1] keeps the comment.
+            comment_at = i - 1 if i > 0 else 0
             break
     cleaned_lines.append(line[:comment_at])
 

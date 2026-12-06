@@ -7,6 +7,7 @@ release (see AGENTS.md → "Release notes"). When publishing on GitHub: paste
 the newest section into the release body and tag `RELEASE_v<X.Y>-KIDELO`.
 
 Last published GitHub releases: `RELEASE_V0.23-KIDELO` (2026-12-06),
+(unpublished: v0.24 — review fixes, ships in the next push),
 `RELEASE_V0.22-KIDELO` (2026-12-05),
 `RELEASE_V0.21-KIDELO` (2026-12-05),
 `RELEASE_V0.20-KIDELO` (2026-12-05),
@@ -25,6 +26,39 @@ Last published GitHub releases: `RELEASE_V0.23-KIDELO` (2026-12-06),
 (the latter five all 2026-11-03); v0.7.1 ships in the v0.7.2 push.
 Releases v0.2–v0.6 below are local milestones shipped in the repo without
 GitHub release tags.
+
+---
+
+## v0.24 — code-review fixes for v0.23 (case 31 false-PASS, model-id canonicalization)
+
+**Highlights**
+
+- **Case 31 no longer false-PASSes on an unserved model.** The completion check was `grep -q "<model id>"` on the response body — but ollama echoes the *requested* model id inside its error body (`{"error":{"message":"model 'x' not found",…}}`), so the substring check passed even when the model is NOT served (verified live against ollama 0.40.21 — exactly the catalog-drift regression case 31 was added to catch). It now asserts the completion structurally with `jq`: `.error == null and (.choices[0].message != null)` — an error body has no `choices` at all, and a served completion passes even for reasoning models that return empty `content` with the text in `.reasoning` (Qwen4 under a tight `max_tokens` — verified live). The SKIP hint also names which of `base_url`/`model_id` came back empty, so a missing vs. unparseable config artifact is distinguishable.
+- **`canonicalize_ollama_id()` no longer mangles slash-containing model ids.** It stripped everything up to the first `/` (`${mid#*/}`), which ate the `hf.co/` of ids like `hf.co/bartowski/Qwen4-…gguf` → `bartowski/Qwen4-…` (a model ollama does not serve). It now strips ONLY a leading `ollama/` prefix — the same rule the python `canonicalize()` in the pi/codex transforms already documented. The function had two live callers added in v0.23 (the `claude-model` derivation in `derive_door_config()` + the rebuild staging), so a claude project pinning `model: ollama/hf.co/…` got the mangled id written into `/etc/claude-model`.
+- **`ocs run` normalizes the `model:` pin for codex/claude.** The codex/claude door branch passed the raw `model:` policy value to `--model`; a provider-qualified pin (`ollama/<id>`) would reach the CLI un-normalized while the `claude-model` artifact normalized it — door flag and artifact could disagree on the same input. Both now go through `canonicalize_ollama_id()`.
+- **JSONC comment scanner: column-0 `//` comments no longer break parsing.** All three python scanner copies in `bin/shared` (pi `models.json`, codex `config.toml`, claude model id) computed `comment_at = i - 1` when the `//` starts at index 0, yielding `-1` → `line[:-1]` kept almost the whole comment (invalid JSON → "could not parse config/opencode.jsonc"). Guarded with `i > 0`; indented comments and `//` inside string values (URLs) still behave as before (verified).
+- **AGENTS.md doc sync:** the claude bullet still claimed "claude does not read the catalog at all" and "`model:` fallback = `OPENCODE_MODEL`" — v0.23 changed the fallback to the first catalog id via `build_claude_model_id()`. Both descriptions (config-key bullet + integration bullets) updated.
+
+### Breaking changes
+
+None — all fixes are behavioural corrections within the v0.23 surface.
+
+### Upgrade steps
+
+- `git pull`; no rebuild required (the fixes are host-side scripts + the test case). Existing claude projects with a `model:` pin should re-run their next door (`ocs run`/`ocs tui`) so the normalized `claude-model` artifact is re-derived.
+
+### Verification
+
+- `shellcheck ocs bin/* bin/shared docker/entrypoint.sh test/cases/31-ollama-connection.sh` → clean (`LINT-GATE-PASS`)
+- `canonicalize_ollama_id` verified on all four input shapes (`ollama/hf.co/…`, bare `hf.co/…`, `ollama/x:tag#V`, `x:tag`)
+- The scanner guard verified on column-0 comments, indented comments, and `//` inside string values
+- The new jq completion check verified live against ollama 0.40.21: served completion (Qwen4, reasoning + content) → PASS; error body for a nonexistent model → FAIL (the old grep passed both)
+
+### Release metadata (v0.24)
+
+- **Base:** `acdb62b` (v0.23)
+- **Files changed:** `test/cases/31-ollama-connection.sh` (structural completion check, SKIP hint), `bin/shared` (`canonicalize_ollama_id` prefix rule, column-0 comment guard ×3), `bin/ocs-run` (codex/claude model canonicalization), `AGENTS.md` (claude catalog/ fallback descriptions), `RELEASE_NOTES.md` (this section)
+- **Tag (published):** — (ships with the next push; tag `RELEASE_V0.24-KIDELO`)
 
 ---
 
@@ -1427,6 +1461,7 @@ install — the container keeps being the only place OpenCode runs.
 
 | Release | Theme | Tag |
 |---|---|---|
+| **v0.24** | **code-review fixes for v0.23** — case 31's "model served" check was a substring grep that ollama's error body (which echoes the requested model id) satisfied → false PASS; now a structural `jq` check (`.error == null and .choices[0].message != null`, reasoning-model safe); `canonicalize_ollama_id()` stripped at the first `/` and mangled slash-containing ids (`hf.co/…` → `bartowski/…`) → strips only a leading `ollama/`; `ocs run` codex/claude `--model` pin normalized through it (door flag and `claude-model` artifact can no longer disagree); the JSONC comment scanner's column-0 `//` edge (`comment_at = -1` → invalid JSON) guarded in all three copies; AGENTS.md claude fallback descriptions synced | (unpublished — ships in the next push) |
 | **v0.23** | **three bugfixes + the model swap + case 31** — (a) profiles now carry the engine prefix (`minimal`→`opencode-minimal`, `full`→`opencode-full`, legacy aliases kept; `ocs-full`→`ocs-opencode-base`); (b) codex TUI/run `--no-daemon` fix (the app-server daemon state hit the bounded tmpfs → "No space left on device (os error 28)"); (c) claude→ollama fix — the `claude-model` artifact + `ANTHROPIC_DEFAULT_OPUS/SONNET/HAIKU_MODEL` aliases + `CLAUDE_CODE_MAX_CONTEXT_TOKENS=64000` (claude actually talks ollama now); the default model swapped to `hf.co/bartowski/Qwen4-35B-A3B-GGUF:Qwen4-35B-A3B-IQ3_XXS.gguf` (resolved at door time from the project catalog, no static model in the images); opencode `-m` provider-qualified (`ollama/` prefix); new case 31 (ollama connection + catalog model served via `/v1/chat/completions`) + the pi test-image staging fix (the `codex-config.toml`/`claude-base-url`/`claude-model` stubs are now staged for **every** project, profile-name-guarded); `TEST_API` 18→19 | `RELEASE_V0.23-KIDELO` (published) |
 | **v0.22** | **two more engines: Codex + Claude Code** — `dockerfile: codex-mini`/`codex-full` (Node 24.22.3 + `@openai/codex@0.174.0`, door-time-derived `config.toml` with the `ollama-local` provider, `wire_api = "responses"`; `TMPDIR` outside `/tmp`) and `dockerfile: claude-mini`/`claude-full` (Node 24.22.3 + `@anthropic-ai/claude-code@2.1.337` via the manual-install recipe; env-var driven — `ANTHROPIC_BASE_URL` = the bare origin, **no `/v1`**); new `codex-base-url:`/`claude-base-url:` keys; 4 new base images + 4 new profile tails; cases 08/30 cover both engines; `OCS_BASE_API` 16→17, `TEST_API` 17→18; `ocs web`/`start`/`terminal`/`plan` guards for codex/claude | `RELEASE_V0.22-KIDELO` (published) |
 | **v0.21** | **six-image base chain: neutral shared bases + per-engine layers** — `ocs-base` / `ocs-full` are engine-neutral (no engine CLI); `ocs-opencode-minimal`/`ocs-opencode-full` and `ocs-pi-minimal`/`ocs-pi-full` are the engine floors; pi and opencode share the expensive layers; `ocs-pi-full` no longer inherits the opencode CLI; LSP plugin bake only in `ocs-opencode-full`; `OCS_BASE_API`/`TEST_API` 15→16 + new label scheme (all bases re-bake once) | `RELEASE_V0.21-KIDELO` (published) |

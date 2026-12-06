@@ -112,7 +112,14 @@ PY
 fi
 
 if [[ -z "${base_url}" || -z "${model_id}" ]]; then
-  echo "SKIP: could not resolve ollama endpoint/model for engine '${ENGINE}' (config missing?)"
+  # Two causes, both worth surfacing: (a) the engine's config artifact is
+  # missing, (b) it exists but could not be parsed (the per-engine python
+  # blocks above swallow parse errors — e.g. a JSONC line comment after a
+  # value in the opencode catalog). Print which source was empty so the
+  # SKIP hint points at the right file.
+  echo "SKIP: could not resolve ollama endpoint/model for engine '${ENGINE}'"
+  echo "      base_url='${base_url}' model_id='${model_id}' — check the engine's config"
+  echo "      source exists AND parses (missing file or a JSON/TOML parse error both land here)"
   exit 0
 fi
 
@@ -151,9 +158,18 @@ if [[ -z "${resp}" ]]; then
   fail "ollama endpoint ${bare} reachable but returned NO completion for model '${model_id}' (curl produced no output)"
 fi
 
-# A served completion carries the model id back in the JSON.
-if ! printf '%s' "${resp}" | grep -q "${model_id}"; then
-  fail "completion for '${model_id}' did not echo the model id (response: $(printf '%s' "${resp}" | head -c 200))"
+# A served completion is a JSON body WITHOUT an "error" key and WITH
+# choices[0].message present. Do NOT grep for the model id: ollama echoes
+# the REQUESTED id inside its error body ("model 'x' not found"), so a
+# substring check passes even when the model is NOT served (verified live
+# against ollama 0.40.21 — exactly the drift this case must catch). Do NOT
+# require choices[0].message.content non-empty either: reasoning models
+# (Qwen4) may return an empty content with the text in .reasoning, or a
+# contentless body under a tight max_tokens — "served" means the request
+# completed, not that the prose is non-empty. jq ships in the test image
+# (Dockerfile.test).
+if ! printf '%s' "${resp}" | jq -e '.error == null and (.choices[0].message != null)' >/dev/null 2>&1; then
+  fail "endpoint reachable but did NOT serve model '${model_id}' — no completion content (response: $(printf '%s' "${resp}" | head -c 200))"
 fi
 
 pass "ollama connection verified: endpoint ${bare} reachable AND catalog model '${model_id}' served a completion (engine: ${ENGINE})"
