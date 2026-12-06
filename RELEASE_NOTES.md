@@ -56,7 +56,7 @@ GitHub release tags.
 - `shellcheck ocs bin/* bin/shared docker/entrypoint.sh` → clean
 - `jsonc_base_url`/`jsonc_model` extraction verified against the repo template (baseURL + Qwen4 pin) and `derive_door_config` exercised on all four engine projects (test02 opencode / test01 pi / testcodex / testclaude): all derive `http://192.168.0.139:11434/v1` from the jsonc, claude artifact carries the bare origin, and `192.168.0.139:11434` is auto-appended to `intranet-endpoints.txt`
 - Real `ocs rebuild` on test01 (pi): "model endpoint: http://192.168.0.139:11434/v1 (config/opencode.jsonc)" + pi models.json derived
-- Full `ocs test` suites re-run on all four engines: opencode 29/0/2, pi 29/0/2, codex 29/0/2, claude 26/0/5 (one extra SKIP vs. the pre-v0.27 27/0/4 — endpoint-reachable + artifact assertions PASS; no failures) — all green
+- Full `ocs test` suites re-run on all four engines: opencode 29/0/2, pi 29/0/2, codex 29/0/2, claude 27/0/4 — all green (a first claude run showed 26/0/5 from a flaky case-08 agent run, rc=1 with no report; the re-run reproduced the pre-v0.27 27/0/4 exactly — no failures in either run)
 
 ### Release metadata (v0.27)
 
