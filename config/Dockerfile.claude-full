@@ -14,7 +14,8 @@
 # whitelist/config, host-ports, intranet-endpoints, agent-dns, landlock helper,
 # and the entrypoint. The claude engine is configured entirely by env vars
 # (ANTHROPIC_BASE_URL / ANTHROPIC_AUTH_TOKEN — exported by the entrypoint from
-# the per-project claude-base-url: / model: keys), so NOTHING engine-specific
+# the per-project claude-base-url / claude-model artifacts, both derived from
+# config/opencode.jsonc), so NOTHING engine-specific
 # is baked per-project here at all.
 #
 # NOTE: unlike the opencode profiles, there is NO /opencode-password block —

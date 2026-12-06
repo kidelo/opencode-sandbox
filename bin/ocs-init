@@ -85,29 +85,27 @@ confirm() {
   done
 }
 
-# Derive an engine's '<engine>-base-url:' (pi-base-url / codex-base-url /
-# claude-base-url) from the opencode config's provider.ollama.settings.baseURL
-# (copied into the project in Step 3), and make sure the endpoint's host:port
-# is firewall-allowed in intranet-endpoints:. All three engines talk to the
-# same local ollama endpoint, so the derivation is identical for them — only
-# the injected key name differs. The endpoint already lives in the opencode
-# config, so we never prompt for it — even with -y/--yes we just read it (the
-# repo template ships a concrete baseURL). If the baseURL is missing or not an
-# http(s)://ipv4:port URL we abort with a clear error (the rebuild also
-# enforces the IP + the allowlist, but this error is far more actionable).
-# Usage: derive_engine_base_url <key>  (key: pi-base-url|codex-base-url|claude-base-url)
+# Make sure the model endpoint's host:port is firewall-allowed in the new
+# project's intranet-endpoints:. The endpoint lives in the copied project
+# opencode.jsonc (providers.ollama.settings.baseURL — the SINGLE source for the
+# URL; no '<engine>-base-url:' yaml key exists anymore, and the rebuild/door
+# derivation auto-append the host:port to the derived allowlist anyway, so
+# this init-time entry is a convenience, not a requirement). We never prompt
+# for it — even with -y/--yes we just read it (the repo template ships a
+# concrete baseURL). If the baseURL is missing or not an http(s)://ipv4:port
+# URL we abort with a clear error (far more actionable than the rebuild's).
+# Usage: ensure_endpoint_allowed  (no key — nothing is injected into the yaml)
 DERIVE_PI_ENDPOINT() {
-  local key="${1:?usage: derive_engine_base_url <key>}"
   local cfg="${CONFIG_FILE}"
   local bcfg full_url hostport present=0 ep
   # Read the endpoint from the copied project opencode.jsonc, or the repo
   # source if the user declined the copy. The key is
-  # provider.ollama.settings.baseURL (e.g. http://192.168.0.139:11434/v1).
+  # providers.ollama.settings.baseURL (e.g. http://192.168.0.139:11434/v1).
   if [[ -f "${JSONC_FILE}" ]]; then
     bcfg="${JSONC_FILE}"
   else
     bcfg="${JSONC_SOURCE}"
-    echo "  (opencode.jsonc not copied — deriving ${key} from the repo source)"
+    echo "  (opencode.jsonc not copied — checking the endpoint against the repo source)"
   fi
   bcfg_line="$(grep -E '"baseURL"[[:space:]]*:' "${bcfg}" | head -1 || true)"
   if [[ -z "${bcfg_line}" ]]; then
@@ -171,24 +169,6 @@ DERIVE_PI_ENDPOINT() {
     done < "${cfg}" > "${tmp_endpoints}"
   fi
   cp "${tmp_endpoints}" "${cfg}"
-  # Inject the active <key>: from the config's baseURL; if the template ships
-  # it commented out, replace the comment line, else append a fresh one.
-  local tmp_cfg
-  tmp_cfg="$(mktemp)"
-  if grep -qE "^[[:space:]]*#[[:space:]]*${key}:" "${cfg}"; then
-    while IFS= read -r lst || [[ -n "${lst}" ]]; do
-      if [[ "${lst}" =~ ^[[:space:]]*#[[:space:]]*${key}[[:space:]]*: ]]; then
-        printf '%s: %s\n' "${key}" "${full_url}"
-      else
-        printf '%s\n' "${lst}"
-      fi
-    done < "${cfg}" > "${tmp_cfg}"
-  else
-    cp "${cfg}" "${tmp_cfg}"
-    printf '\n%s: %s\n' "${key}" "${full_url}" >> "${tmp_cfg}"
-  fi
-  mv "${tmp_cfg}" "${cfg}"
-  echo "  ✓ Injected ${key}: ${full_url}"
 }
 
 # --- opencode-sandbox-config (required) ---
@@ -314,17 +294,14 @@ else
 fi
 echo ""
 
-# pi/codex/claude projects need an active '<engine>-base-url:' pointing at the
-# intranet ollama endpoint. The endpoint already lives in the opencode config's
-# provider.ollama.settings.baseURL (copied above), so derive the engine's key
-# from it and make sure the host:port is firewall-allowed in
-# intranet-endpoints:. (Only for the engine one-shot tails; opencode/minimal/
-# full never set it. With -y we cannot guess anything, but the endpoint comes
-# from config, not a prompt.)
+# pi/codex/claude projects talk to the intranet ollama endpoint. The endpoint
+# lives in the copied project config/opencode.jsonc
+# (providers.ollama.settings.baseURL — the SINGLE source for URL + models), so
+# we never prompt for it. Make sure the endpoint's host:port is listed in
+# intranet-endpoints: so it is firewall-allowed from the first door (the
+# rebuild/door derivation auto-appends it anyway; this entry is convenience).
 case "${profile_choice}" in
-  pi-mini|pi-full)      DERIVE_PI_ENDPOINT pi-base-url ;;
-  codex-mini|codex-full)  DERIVE_PI_ENDPOINT codex-base-url ;;
-  claude-mini|claude-full) DERIVE_PI_ENDPOINT claude-base-url ;;
+  pi-mini|pi-full|codex-mini|codex-full|claude-mini|claude-full) DERIVE_PI_ENDPOINT ;;
 esac
 echo ""
 

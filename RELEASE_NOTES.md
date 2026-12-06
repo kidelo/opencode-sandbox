@@ -6,7 +6,8 @@ The **living** release document for the `opencode-sandbox` fork.
 release (see AGENTS.md → "Release notes"). When publishing on GitHub: paste
 the newest section into the release body and tag `RELEASE_v<X.Y>-KIDELO`.
 
-Last published GitHub releases: `RELEASE_V0.26-KIDELO` (2026-12-06),
+Last published GitHub releases: `RELEASE_V0.27-KIDELO` (2026-12-06),
+`RELEASE_V0.26-KIDELO` (2026-12-06),
 `RELEASE_V0.25-KIDELO` (2026-12-06),
 `RELEASE_V0.24-KIDELO` (2026-12-06),
 `RELEASE_V0.23-KIDELO` (2026-12-06),
@@ -28,6 +29,40 @@ Last published GitHub releases: `RELEASE_V0.26-KIDELO` (2026-12-06),
 (the latter five all 2026-11-03); v0.7.1 ships in the v0.7.2 push.
 Releases v0.2–v0.6 below are local milestones shipped in the repo without
 GitHub release tags.
+
+---
+
+## v0.27 — jsonc = single source for the model endpoint: all four engines from `config/opencode.jsonc`
+
+**Highlights**
+
+- **`config/opencode.jsonc` is now the single configuration point for the model endpoint AND the models — for all four engines.** The ollama URL (`providers.ollama.settings.baseURL`) and the model catalog (`providers.ollama.models`) + the `model` pin flow into every engine's config at container start; pi's `models.json`, codex's `config.toml` and claude's `ANTHROPIC_BASE_URL` are all derived from the jsonc.
+- **The per-engine `pi-base-url:` / `codex-base-url:` / `claude-base-url:` yaml keys are removed completely** — no legacy aliases, no fallback. They duplicated the same URL in a second place and had drifted (the yaml carried one address while all ten project jsoncs carried another). `bin/shared` + `bin/ocs-rebuild-container` read the URL from the jsonc exactly once (new `jsonc_config_field`/`jsonc_base_url`/`jsonc_model` python3 helpers — string-aware JSONC comment strip); `PI_BASE_URL`/`CODEX_BASE_URL` build-args are now fed from the jsonc-derived URL.
+- **Firewall auto-allow:** the endpoint's host:port is appended to the derived `intranet-endpoints.txt` automatically when absent (door time + rebuild), so no manual `intranet-endpoints:` duplication is needed for the model URL anymore.
+- **`ocs init` endpoint-allowlist convenience kept, yaml injection gone:** `ocs init` still auto-adds the chosen endpoint's host:port to `intranet-endpoints:`, but no longer writes any yaml key (the endpoint lives in the copied jsonc).
+- **`OPENCODE_MODEL` constant removed** from `bin/shared` — `ocs-run`/`ocs-interactive` compute `DEFAULT_MODEL="$(jsonc_model)"` (the jsonc top-level `model` pin); the per-project `model:` policy key still overrides it.
+- Docs synced: README (config-keys block, engine table, "model pin" rows, catalog section), AGENTS.md (engine bullets, door-derivation bullet), `config/ARCHITECTURE.md` (pi/codex/claude sections), `config/opencode-sandbox-config.yaml` (base-url comment blocks removed; `model:` key comment now points at the jsonc pin).
+
+### Breaking changes
+
+- The three `*-base-url:` yaml keys no longer exist — projects that still carry them have those lines silently ignored (the jsonc URL wins). No error, no alias: delete the keys from the project yaml.
+
+### Upgrade steps
+
+- `git pull`; then delete any leftover `pi-base-url:`/`codex-base-url:`/`claude-base-url:` lines from the project yaml (optional — they are ignored). No image/API bump: the test Dockerfile behavior is unchanged (only comments in the engine tails point at the jsonc); `TEST_API`/`OCS_BASE_API` untouched.
+
+### Verification
+
+- `shellcheck ocs bin/* bin/shared docker/entrypoint.sh` → clean
+- `jsonc_base_url`/`jsonc_model` extraction verified against the repo template (baseURL + Qwen4 pin) and `derive_door_config` exercised on all four engine projects (test02 opencode / test01 pi / testcodex / testclaude): all derive `http://192.168.0.139:11434/v1` from the jsonc, claude artifact carries the bare origin, and `192.168.0.139:11434` is auto-appended to `intranet-endpoints.txt`
+- Real `ocs rebuild` on test01 (pi): "model endpoint: http://192.168.0.139:11434/v1 (config/opencode.jsonc)" + pi models.json derived
+- Full `ocs test` suites re-run on all four engines: opencode 29/0/2, pi 29/0/2, codex 29/0/2, claude 26/0/5 (one extra SKIP vs. the pre-v0.27 27/0/4 — endpoint-reachable + artifact assertions PASS; no failures) — all green
+
+### Release metadata (v0.27)
+
+- **Base:** `d4f6de0` (v0.26 bookkeeping)
+- **Files changed:** `bin/shared` (jsonc helpers + derive URL from jsonc + OPENCODE_MODEL removed), `bin/ocs-rebuild-container` (jsonc URL block, build-args, artifact staging), `bin/ocs-run`/`bin/ocs-interactive` (`DEFAULT_MODEL` from `jsonc_model`), `bin/ocs-init` (endpoint allowlist only), `bin/ocs-test` (comment), `config/opencode-sandbox-config.yaml` (base-url blocks removed), `config/opencode.jsonc` (comments), `config/Dockerfile.{codex,claude}-{mini,full}` (comments), `config/ARCHITECTURE.md`, `README.md`, `AGENTS.md`, `RELEASE_NOTES.md` (this section)
+- **Tag (published):** `RELEASE_V0.27-KIDELO` (2026-12-06)
 
 ---
 
@@ -1518,6 +1553,7 @@ install — the container keeps being the only place OpenCode runs.
 
 | Release | Theme | Tag |
 |---|---|---|
+| **v0.27** | **jsonc = single source for the model endpoint** — `config/opencode.jsonc` (`providers.ollama.settings.baseURL` + catalog + `model` pin) drives all four engines; the `pi-base-url:`/`codex-base-url:`/`claude-base-url:` yaml keys are removed completely (no legacy aliases); endpoint host:port auto-allowed through the firewall (appended to derived `intranet-endpoints.txt`); `OPENCODE_MODEL` constant removed — `ocs run`/`tui` fallback is the jsonc `model` pin (`jsonc_model()`); `ocs init` keeps only the endpoint-allowlist convenience; docs synced | `RELEASE_V0.27-KIDELO` (published) |
 | **v0.26** | **removed the opencode-only web doors** — `ocs web` / `ocs web-auth` / `ocs terminal` gone (they only ever served opencode projects and the browser-UI workflow never fit the one-shot door model; pi/codex/claude already hard-refused them): dispatcher arms + help, the three `bin/ocs-*` implementations, `ocs-interactive`'s TTY hint, entrypoint comment; README/AGENTS synced; `ocs start` stays as the web container door | `RELEASE_V0.26-KIDELO` (published) |
 | **v0.25** | **v0.24 review follow-ups** — case 30's inline JSONC scanner got the column-0 comment guard (the v0.24 fix covered only the three `bin/shared` copies; a catalog with a column-0 `//` comment made case 30 fail with a false "catalog is empty"); README.md's three stale claude-pin descriptions synced to the v0.23 behavior (the `claude-model` artifact — the `model:` key normalized to a bare ollama id, else the first catalog id; `OPENCODE_MODEL` is the `ocs run` fallback only) | `RELEASE_V0.25-KIDELO` (published) |
 | **v0.24** | **code-review fixes for v0.23** — case 31's "model served" check was a substring grep that ollama's error body (which echoes the requested model id) satisfied → false PASS; now a structural `jq` check (`.error == null and .choices[0].message != null`, reasoning-model safe); `canonicalize_ollama_id()` stripped at the first `/` and mangled slash-containing ids (`hf.co/…` → `bartowski/…`) → strips only a leading `ollama/`; `ocs run` codex/claude `--model` pin normalized through it (door flag and `claude-model` artifact can no longer disagree); the JSONC comment scanner's column-0 `//` edge (`comment_at = -1` → invalid JSON) guarded in all three copies; AGENTS.md claude fallback descriptions synced | `RELEASE_V0.24-KIDELO` (published) |

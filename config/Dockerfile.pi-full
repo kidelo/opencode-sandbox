@@ -45,11 +45,12 @@ ARG PI_BASE_URL=""
 # mount. This file is derived host-side at `ocs rebuild` from the common
 # "providers.ollama.models" catalog (bin/ocs-rebuild-container ->
 # build_pi_models_json()) and committed into the build context as
-# pi-models.json, then COPY'd in here. The baseUrl baked into it is the
-# staged pi-base-url (validated by `ocs rebuild`; must be in intranet-endpoints:).
-# opencode projects pass an empty PI_BASE_URL and skip this whole bake, so this
-# RUN stays a no-op for them — the guard is only here to fail fast on a pi
-# project that forgot to set 'pi-base-url:'.
+# pi-models.json, then COPY'd in here. The baseUrl baked into it is the jsonc
+# `providers.ollama.settings.baseURL` staged as pi-base-url (the single URL
+# source since v0.27; its host:port is auto-allowed through the firewall).
+# opencode projects skip this whole bake, so this RUN stays a no-op for them —
+# the guard is only here to fail fast on a pi project whose jsonc baseURL is
+# missing or malformed.
 ARG PI_BASE_URL=""
 # pi-models.json is the derived per-project models.json — a real build-context
 # file (bin/ocs-rebuild-container -> build_pi_models_json), NOT something a RUN

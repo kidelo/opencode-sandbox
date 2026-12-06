@@ -9,7 +9,8 @@
 # this file does NOT re-run any of that — it only adds the pi-specific bake:
 # the prebuilt Node.js toolchain + the pi-agent managed tree + extensions.
 # (models.json is per-project, baked by the pi-full tail from the
-# `pi-base-url:` build arg.)
+# PI_BASE_URL build arg — the URL derived from config/opencode.jsonc's
+# providers.ollama.settings.baseURL since v0.27.)
 #
 # DELIBERATELY carries NO opencode CLI: ocs-opencode-base is engine-neutral, so the
 # pi chain never inherits opencode tooling. The opencode-specific full layer

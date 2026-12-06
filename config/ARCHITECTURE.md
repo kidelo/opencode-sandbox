@@ -44,8 +44,9 @@ not just at build time.
 - The host-side transform (`build_pi_models_json()` in `bin/shared`) converts
   the opencode.jsonc catalog into pi's `models.json` schema (map -> array; id
   stripped of `provider/` prefix and `#variant` tail; limit.context ->
-  contextWindow; limit.output -> maxTokens) and injects the `pi-base-url:`
-  host:port into the baseUrl.
+  contextWindow; limit.output -> maxTokens) and injects the jsonc
+  `providers.ollama.settings.baseURL` (single URL source since v0.27 — the
+  `pi-base-url:` yaml key is gone) into the baseUrl.
 - The transform runs at **door time**, not only at `ocs rebuild`: every door
   (`ocs start`/`tui`/`run`/`test`) calls `derive_door_config()` (in
   `bin/shared`) which re-derives pi's `models.json` from the live catalog and
@@ -61,8 +62,8 @@ not just at build time.
 - `build_codex_config_toml()` (in `bin/shared`) transforms the same catalog:
   `model` = the FIRST catalog model id, `model_context_window` from the
   first model's `limit.context`, `web_search = "disabled"`, and the
-  `model_providers.ollama-local` block from the `codex-base-url:` value
-  (`base_url` with `/v1`, `wire_api = "responses"`,
+  `model_providers.ollama-local` block from the jsonc
+  `providers.ollama.settings.baseURL` (`base_url` with `/v1`, `wire_api = "responses"`,
   `requires_openai_auth = false`). The provider id must NOT be `ollama` —
   codex reserves built-in ids and hard-fails overrides.
 - Same door-time derivation: every door re-derives + re-binds the
@@ -74,10 +75,11 @@ not just at build time.
 
 ### claude (runtime env vars)
 - Claude Code does not read the catalog at all — the model is passed on the
-  CLI (`--model <id>`; the `model:` policy key, fallback `OPENCODE_MODEL`)
-  and the endpoint via `ANTHROPIC_BASE_URL` (the bare origin from the
-  `claude-base-url:` artifact, **without** `/v1` — the Claude app appends
-  `/v1/messages` itself).
+  CLI (`--model <id>`; the `model:` policy key, fallback the jsonc top-level
+  `model` pin via `jsonc_model()`)
+  and the endpoint via `ANTHROPIC_BASE_URL` (the bare origin derived from the
+  jsonc `providers.ollama.settings.baseURL`, **without** `/v1` — the Claude
+  app appends `/v1/messages` itself).
 - Its "doesn't recognize the model … assumes 1m context" warning is benign;
   every catalog id works against the ollama server.
 

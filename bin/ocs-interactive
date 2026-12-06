@@ -126,23 +126,25 @@ PROJECT_ENGINE="$(project_engine)"
 ENGI=""; [[ "${PROJECT_ENGINE}" != "opencode" ]] && ENGI="1"
 
 # Per-project overrides from policy.txt (written by ocs-rebuild-container).
-# MODEL:  opencode: the project's `model:` key when set; otherwise the shared
-#         OPENCODE_MODEL constant in bin/shared (kept as the fallback). pi:
+# MODEL:  opencode: the project's `model:` key when set; otherwise the
+#         top-level "model" pin in config/opencode.jsonc — the SINGLE model
+#         configuration point (jsonc_model() in bin/shared). pi:
 #         the `model:` key is opencode-only — the pin is the model id baked
 #         into the image's models.json (see README "Engine: pi-mini / pi-full").
 #         codex: the pin is the first catalog id in the derived config.toml
 #         (see README "Engine: codex-mini / codex-full"). claude: the pin is
-#         the `model:` key, falling back to the shared constant (claude's
+#         the `model:` key, falling back to the jsonc pin (claude's
 #         --model passes the id through to the endpoint).
 # NOTE (opencode): in OpenCode 2 the full TUI takes no --model flag — this
-# value is for the banner and must match the `model` pin in the mounted
-# config/opencode.jsonc (AGENTS.md keeps them in sync).
+# value is for the banner and is read from the very same jsonc pin, so the
+# two can no longer disagree.
 # TIMEOUT: wall-clock seconds; 0/empty => no limit.
 POLICY_MODEL="$(read_policy model 2>/dev/null || true)"
+DEFAULT_MODEL="$(jsonc_model)" || exit 1
 if [[ -n "${ENGI:-}" ]]; then
-  MODEL="${OPENCODE_MODEL}"
+  MODEL="${DEFAULT_MODEL}"
 else
-  MODEL="${POLICY_MODEL:-${OPENCODE_MODEL}}"
+  MODEL="${POLICY_MODEL:-${DEFAULT_MODEL}}"
 fi
 POLICY_TIMEOUT="$(read_policy timeout 2>/dev/null || true)"
 [[ "${POLICY_TIMEOUT}" =~ ^[0-9]+$ ]] || POLICY_TIMEOUT=0

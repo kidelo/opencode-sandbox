@@ -106,25 +106,27 @@ elif [[ "${ENGINE}" == "claude" ]]; then
 fi
 
 # Per-project overrides from policy.txt (written by ocs-rebuild-container).
-# MODEL:   opencode: the project's `model:` key when set; otherwise the shared
-#          OPENCODE_MODEL constant in bin/shared. pi/codex/claude: the pin is
-#          the model id resolved from the engine's own config (the door-time-
-#          derived models.json / config.toml / model: key) — see README
-#          "Engine:" sections.
+# MODEL:   opencode: the project's `model:` key when set; otherwise the
+#          top-level "model" pin in config/opencode.jsonc (the SINGLE model
+#          configuration point — jsonc_model() in bin/shared). pi/codex/claude:
+#          the pin is the model id resolved from the engine's own config (the
+#          door-time-derived models.json / config.toml / model: key) — see
+#          README "Engine:" sections.
 # TIMEOUT: wall-clock seconds; 0/empty => no limit.
 POLICY_MODEL="$(read_policy model 2>/dev/null || true)"
+DEFAULT_MODEL="$(jsonc_model)" || exit 1
 if [[ -n "${PI_IMAGE:-}" ]]; then
-  MODEL="${OPENCODE_MODEL}"
+  MODEL="${DEFAULT_MODEL}"
 elif [[ -n "${CODEX_IMAGE:-}" || -n "${CLAUDE_IMAGE:-}" ]]; then
   # codex/claude: the `model:` key is the pin (codex: --model; claude: --model
-  # on `claude -p`), falling back to the shared constant like opencode. Both
+  # on `claude -p`), falling back to the jsonc pin like opencode. Both
   # engines talk to the ollama server with the BARE catalog id — normalize a
   # provider-qualified pin (ollama/<id>) the same way the claude-model
   # artifact derivation does, so door flag and artifact never disagree.
-  MODEL="${POLICY_MODEL:-${OPENCODE_MODEL}}"
+  MODEL="${POLICY_MODEL:-${DEFAULT_MODEL}}"
   MODEL="$(canonicalize_ollama_id "${MODEL}")"
 else
-  MODEL="${POLICY_MODEL:-${OPENCODE_MODEL}}"
+  MODEL="${POLICY_MODEL:-${DEFAULT_MODEL}}"
   # opencode model references are provider-qualified: `-m ollama/<catalog id>`
   # (verified on 2.4.4 — a bare catalog id fails with "Model unavailable";
   # the catalog key IS the id, `modelID` only strips a leading ollama/). The

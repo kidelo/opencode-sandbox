@@ -143,22 +143,6 @@ if [[ -f "${CONFIG_FILE}" ]]; then
        cfg_landlock="off"
        cfg_egress_audit="off"
        cfg_nofile=""
-       # pi agent model baseUrl (pi projects only; the `pi-base-url:` config
-       # key, validated — required for pi projects — against the project's
-       # intranet-endpoints:). Passed as --build-arg PI_BASE_URL to the
-       # pi-mini/pi-full tails, which bake it into the image's models.json.
-       # The pi bases are host-shared again (no per-project URL baked there).
-       cfg_pi_base_url=""
-       # codex / claude model baseUrl (codex-mini/codex-full and
-       # claude-mini/claude-full projects; the `codex-base-url:` /
-       # `claude-base-url:` config keys, validated — REQUIRED for the
-       # respective engine — against intranet-endpoints:). The codex base url
-       # is baked into the derived codex-config.toml (passed as --build-arg
-       # CODEX_BASE_URL to the codex tails, which COPY it into the image); the
-       # claude base url is consumed env-only (entrypoint reads the committed
-       # claude-base-url artifact — no image bake).
-       cfg_codex_base_url=""
-       cfg_claude_base_url=""
        # pi agent extra plugins (pi one-shot door only; the `pi-plugins:` config
        # key, validated to `npm:<name>@<version>` sources, baked into the
        # pi-mini/pi-full images at build time). The base bake already includes
@@ -199,9 +183,6 @@ if [[ -f "${CONFIG_FILE}" ]]; then
                  landlock)                 cfg_landlock="${top_value}" ;;
                  egress-audit)             cfg_egress_audit="${top_value}" ;;
                  nofile)                   cfg_nofile="${top_value}" ;;
-                 pi-base-url)               cfg_pi_base_url="${top_value}" ;;
-                 codex-base-url)            cfg_codex_base_url="${top_value}" ;;
-                 claude-base-url)           cfg_claude_base_url="${top_value}" ;;
                  # sandbox-name and workspace are handled by shared
               esac
         fi
@@ -285,8 +266,8 @@ if [[ -f "${CONFIG_FILE}" ]]; then
   # ---------------------------------------------------------------------------
   # Per-project policy knobs (cpus / memory / pids / disk / timeout / model).
   # All are optional; missing keys fall back to the host-DoS-guard
-  # defaults (memory=4g, cpus=2.0, pids=256, disk=8g, timeout=0,
-  # model=OPENCODE_MODEL).
+  # defaults (memory=4g, cpus=2.0, pids=256, disk=8g, timeout=0) or, for
+  # model, the jsonc top-level `model` pin (jsonc_model() in bin/shared).
   # Values validated here are the single source of truth written to
   # policy.txt (0600, one key=value per line) and model.txt (0600). Every
   # door reads them via read_policy() in bin/shared at start time, so a
@@ -438,31 +419,46 @@ if [[ -f "${CONFIG_FILE}" ]]; then
     done
   done < "${INTRANET_ENDPOINTS}"
 
-  # codex-base-url: per-project codex config.toml baseUrl (codex projects
-  # only). For codex the container has no runtime internet, so the derived
-  # config.toml (with the base_url baked into the provider table) is the ONLY
-  # way the codex engine resolves the model. REQUIRED for codex
-  # projects (codex-mini/codex-full); its URL shape + the endpoint rule are
-  # identical to pi-base-url (strict http(s)://ipv4:port, host:port must be in
-  # intranet-endpoints:).
+  # ---------------------------------------------------------------------------
+  # Model endpoint for every engine: config/opencode.jsonc
+  # (providers.ollama.settings.baseURL) is the SINGLE source — the per-engine
+  # `pi-base-url:` / `codex-base-url:` / `claude-base-url:` yaml keys are gone.
+  # Read once here; the rebuild injects it into the image bakes (the pi tails'
+  # PI_BASE_URL / codex tails' CODEX_BASE_URL build args + the staged artifacts),
+  # and derive_door_config() injects the same value at door time (ro binds over
+  # the bakes, so a jsonc edit reaches every engine without a rebuild).
+  # The endpoint is auto-allowed through the firewall: its host:port is appended
+  # to the derived intranet-endpoints list when absent.
+  # ---------------------------------------------------------------------------
+  if ! command -v python3 >/dev/null 2>&1; then
+    echo "ERROR: python3 is required to read config/opencode.jsonc (model endpoint + catalog)." >&2
+    exit 1
+  fi
+  if [[ ! -f "${SANDBOX_JSONC_FILE}" ]]; then
+    echo "ERROR: config/opencode.jsonc not found at ${SANDBOX_JSONC_FILE}." >&2
+    exit 1
+  fi
+  MODEL_BASE_URL="$(jsonc_base_url)" || exit 1
+  if [[ ! "${MODEL_BASE_URL}" =~ ^https?://[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}:[1-9][0-9]*(/.*)?$ ]]; then
+    echo "ERROR: providers.ollama.settings.baseURL '${MODEL_BASE_URL}' in config/opencode.jsonc is not a valid 'http(s)://ipv4:port' URL." >&2
+    exit 1
+  fi
+  MODEL_BASE_EP="${MODEL_BASE_URL#*://}"
+  MODEL_BASE_EP="${MODEL_BASE_EP%%/*}"
+  if ! grep -qxF -- "${MODEL_BASE_EP}" "${INTRANET_ENDPOINTS}"; then
+    echo "  Auto-allowing the model endpoint '${MODEL_BASE_EP}' (providers.ollama.settings.baseURL in config/opencode.jsonc)."
+    echo "${MODEL_BASE_EP}" >> "${INTRANET_ENDPOINTS}"
+  fi
+  echo "  model endpoint: ${MODEL_BASE_URL} (config/opencode.jsonc)"
+
+  # codex: derive the per-project config.toml (with the base_url baked into the
+  # provider table) from the common catalog + the jsonc endpoint. For codex the
+  # container has no runtime internet, so this config.toml is the ONLY way the
+  # codex engine resolves the model. Staged into the build context so the codex
+  # tails can COPY it into the image (the door-time ro-bind overrides it).
   if [[ "${cfg_dockerfile}" == "codex-mini" || "${cfg_dockerfile}" == "codex-full" ]]; then
-    if [[ -z "${cfg_codex_base_url}" ]]; then
-      echo "ERROR: 'codex-base-url:' is REQUIRED for codex projects (codex-mini/codex-full) but is empty." >&2
-      exit 1
-    fi
-    if [[ ! "${cfg_codex_base_url}" =~ ^https?://[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}:[1-9][0-9]*(/.*)?$ ]]; then
-      echo "ERROR: 'codex-base-url:' '${cfg_codex_base_url}' is not a valid 'http(s)://ipv4:port' URL." >&2
-      exit 1
-    fi
-    cex="${cfg_codex_base_url#*://}"
-    cex="${cex%%/*}"
-    if ! grep -qxF -- "${cex}" "${INTRANET_ENDPOINTS}"; then
-      echo "ERROR: 'codex-base-url:' '${cfg_codex_base_url}' points at '${cex}', which is not in 'intranet-endpoints:'." >&2
-      echo "  Add '${cex}' to the project's intranet-endpoints: list (it must be firewall-allowed)." >&2
-      exit 1
-    fi
-    echo "  codex-base-url: ${cfg_codex_base_url}"
-    printf '%s\n' "${cfg_codex_base_url}" > "${STAGE_DIR}/codex-base-url"
+    echo "  codex config.toml: derived from config/opencode.jsonc"
+    printf '%s\n' "${MODEL_BASE_URL}" > "${STAGE_DIR}/codex-base-url"
     chmod u=rw,go= "${STAGE_DIR}/codex-base-url"
 
     # Derive the codex config.toml from the common catalog (config/opencode.jsonc
@@ -471,38 +467,23 @@ if [[ -f "${CONFIG_FILE}" ]]; then
     # table ([model_providers.ollama-local] — "ollama" is a reserved built-in
     # id in codex 0.174.0 and cannot be overridden; verified live). Staged into
     # the build context so the codex tails can COPY it into /opt/ocs/codex/.
-    build_codex_config_toml "${STAGE_DIR}/codex-config.toml" "${cfg_codex_base_url}"
+    build_codex_config_toml "${STAGE_DIR}/codex-config.toml" "${MODEL_BASE_URL}"
   fi
 
-  # claude-base-url: the ollama endpoint for claude projects (claude-mini/
-  # claude-full). Claude Code is configured ENTIRELY by env vars
+  # claude: the ollama endpoint for claude projects (claude-mini/claude-full).
+  # Claude Code is configured ENTIRELY by env vars
   # (ANTHROPIC_BASE_URL / ANTHROPIC_AUTH_TOKEN — the entrypoint exports them
   # from this artifact), so there is NO image bake: the artifact only has to
-  # be committed here (same URL shape + endpoint rule as the others).
+  # be committed here.
   if [[ "${cfg_dockerfile}" == "claude-mini" || "${cfg_dockerfile}" == "claude-full" ]]; then
-    if [[ -z "${cfg_claude_base_url}" ]]; then
-      echo "ERROR: 'claude-base-url:' is REQUIRED for claude projects (claude-mini/claude-full) but is empty." >&2
-      exit 1
-    fi
-    if [[ ! "${cfg_claude_base_url}" =~ ^https?://[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}:[1-9][0-9]*(/.*)?$ ]]; then
-      echo "ERROR: 'claude-base-url:' '${cfg_claude_base_url}' is not a valid 'http(s)://ipv4:port' URL." >&2
-      exit 1
-    fi
-    clx="${cfg_claude_base_url#*://}"
-    clx="${clx%%/*}"
-    if ! grep -qxF -- "${clx}" "${INTRANET_ENDPOINTS}"; then
-      echo "ERROR: 'claude-base-url:' '${cfg_claude_base_url}' points at '${clx}', which is not in 'intranet-endpoints:'." >&2
-      echo "  Add '${clx}' to the project's intranet-endpoints: list (it must be firewall-allowed)." >&2
-      exit 1
-    fi
-    echo "  claude-base-url: ${cfg_claude_base_url}"
+    echo "  claude-base-url: derived from config/opencode.jsonc"
     # Strip the trailing /v1: Claude Code appends /v1/messages to
     # ANTHROPIC_BASE_URL itself, so the artifact must hold the bare origin
     # (verified: with /v1 the model call hits .../v1/v1/messages and fails).
-    # The repo template's claude-base-url carries /v1 (it is the model-
-    # endpoint URL); codex is the opposite — its provider base_url wants /v1
-    # (see build_codex_config_toml in bin/shared).
-    cl_base="${cfg_claude_base_url%/}"
+    # The jsonc baseURL carries /v1 (it is the model-endpoint URL); codex is
+    # the opposite — its provider base_url wants /v1 (see
+    # build_codex_config_toml in bin/shared).
+    cl_base="${MODEL_BASE_URL%/}"
     cl_base="${cl_base%/v1}"
     printf '%s\n' "${cl_base}" > "${STAGE_DIR}/claude-base-url"
     chmod u=rw,go= "${STAGE_DIR}/claude-base-url"
@@ -523,35 +504,13 @@ if [[ -f "${CONFIG_FILE}" ]]; then
     echo "  claude-model: ${cl_model}"
   fi
 
-  # pi-base-url: per-project models.json baseUrl (pi projects only). For pi the
-  # container has no runtime internet, so models.json is the ONLY way the pi
-  # engine resolves the model — a missing/bad URL fails the bake. It is
-  # REQUIRED for pi projects (pi-mini/pi-full); opencode projects never set it.
-  # The URL's host:port must be in intranet-endpoints: (the rebuild can't
-  # validate the URL itself — only that the endpoint it points at is allowed
-  # through the firewall).
+  # pi: derive the per-project models.json (catalog + the jsonc endpoint) —
+  # for pi the container has no runtime internet, so models.json is the ONLY
+  # way the pi engine resolves the model. Staged into the build context so the
+  # pi tails can COPY it into the image.
   if [[ "${cfg_dockerfile}" == "pi-mini" || "${cfg_dockerfile}" == "pi-full" ]]; then
-    if [[ -z "${cfg_pi_base_url}" ]]; then
-      echo "ERROR: 'pi-base-url:' is REQUIRED for pi projects (pi-mini/pi-full) but is empty." >&2
-      exit 1
-    fi
-    # Must be a strict http(s)://ipv4:port/... URL.
-    if [[ ! "${cfg_pi_base_url}" =~ ^https?://[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}:[1-9][0-9]*(/.*)?$ ]]; then
-      echo "ERROR: 'pi-base-url:' '${cfg_pi_base_url}' is not a valid 'http(s)://ipv4:port' URL." >&2
-      exit 1
-    fi
-    # The host:port must be in the validated intranet-endpoints: list. Strip
-    # the scheme (http://) first, then the path, so we compare only the
-    # ipv4:port.
-    ep="${cfg_pi_base_url#*://}"
-    ep="${ep%%/*}"
-    if ! grep -qxF -- "${ep}" "${INTRANET_ENDPOINTS}"; then
-      echo "ERROR: 'pi-base-url:' '${cfg_pi_base_url}' points at '${ep}', which is not in 'intranet-endpoints:'." >&2
-      echo "  Add '${ep}' to the project's intranet-endpoints: list (it must be firewall-allowed)." >&2
-      exit 1
-    fi
-    echo "  pi-base-url: ${cfg_pi_base_url}"
-    printf '%s\n' "${cfg_pi_base_url}" > "${STAGE_DIR}/pi-base-url"
+    echo "  pi models.json: derived from config/opencode.jsonc"
+    printf '%s\n' "${MODEL_BASE_URL}" > "${STAGE_DIR}/pi-base-url"
     chmod u=rw,go= "${STAGE_DIR}/pi-base-url"
 
     # Derive the pi models.json from the common catalog (config/opencode.jsonc
@@ -561,7 +520,7 @@ if [[ -f "${CONFIG_FILE}" ]]; then
     # build context (it runs on the container filesystem) — only a COPY can —
     # so the derived file must be a real build-context file, not generated at
     # build time.
-    build_pi_models_json "${STAGE_DIR}/pi-models.json" "${cfg_pi_base_url}"
+    build_pi_models_json "${STAGE_DIR}/pi-models.json" "${MODEL_BASE_URL}"
   else
     # opencode/pi/claude projects: the SHARED Dockerfile.test does an
     # unconditional COPY of pi-models.json (the pi test image needs the
@@ -1288,8 +1247,8 @@ set +f
 if "${CONTAINER_RUNTIME}" build \
   --build-arg "USER_ID=${USER_ID}" \
   --build-arg "GROUP_ID=${GROUP_ID}" \
-  --build-arg "PI_BASE_URL=${cfg_pi_base_url}" \
-  --build-arg "CODEX_BASE_URL=${cfg_codex_base_url}" \
+  --build-arg "PI_BASE_URL=${MODEL_BASE_URL}" \
+  --build-arg "CODEX_BASE_URL=${MODEL_BASE_URL}" \
   ${EXTRA_ARGS_ARRAY[@]+"${EXTRA_ARGS_ARRAY[@]}"} \
   -t "${BUILD_IMAGE_TAG}" \
   -f "${DOCKERFILE_PATH}" \

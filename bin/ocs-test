@@ -98,8 +98,10 @@ EP_IP="${SUBNET_BASE%.0}.254"
 # makes a project-engine-base switch catchable by the reuse check too.
 # v13 bakes the per-project models.json into the test image (Dockerfile.test's
 # conditional PI_BASE_URL bake — pi projects only; the rebuild tail passes the
-# `pi-base-url:` URL as --build-arg, opencode projects pass an empty value and
-# the RUN is a no-op). Cases 08/30 still see the pinned model resolve offline.
+# model-endpoint URL (providers.ollama.settings.baseURL in opencode.jsonc) as
+# --build-arg, opencode projects pass the same value and the bake is inert;
+# the jsonc is the single URL source since v0.27 — no `pi-base-url:` yaml key).
+# Cases 08/30 still see the pinned model resolve offline.
 # v14 switches that bake from a RUN-cp to a COPY (a RUN cannot see the build
 # context) — pi-models.json is now always staged by the rebuild (pi: the
 # derived multi-model catalog; opencode: a minimal stub) — and the entrypoint

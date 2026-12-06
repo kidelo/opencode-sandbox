@@ -44,16 +44,23 @@
         // Your local model server (Ollama). Use "ollama" (default) for the
         // official ollama.ai cloud, or point at your own instance.
         // CHANGE-ME: this repo ships a self-hosted Ollama address; point it
-        // at your own instance (ip:port) before using the sandbox.
+        // at your own instance (ip:port) before using the sandbox. This URL
+        // is the SINGLE source for the model endpoint of ALL four engines:
+        // opencode reads it from this mounted file; pi (models.json), codex
+        // (config.toml) and claude (ANTHROPIC_BASE_URL) get it derived at
+        // rebuild/door time. Its host:port is auto-allowed through the
+        // firewall (intranet-endpoints).
         "baseURL": "http://192.168.0.139:11434/v1",
         "timeout": 600000,
         "chunkTimeout": 600000
       },
-      // The model catalog — the single common source for BOTH engines.
+      // The model catalog — the single common source for ALL engines.
       // opencode reads this map directly (V2 `providers.ollama.models`).
       // pi-agent reads the same catalog (translated into its per-model
-      // models.json schema at build time, with the `pi-base-url:` host:port
-      // injected into the baseUrl). Edit this map once; both engines follow.
+      // models.json schema at build time, with the baseURL above injected).
+      // codex reads the first catalog id (config.toml); claude falls back to
+      // the first catalog id (claude-model artifact). Edit this map once;
+      // every engine follows.
       "models": {
         "hf.co/bartowski/Qwen4-35B-A3B-GGUF:Qwen4-35B-A3B-IQ3_XXS.gguf": {
           "name": "Qwen4 35B IQ3",

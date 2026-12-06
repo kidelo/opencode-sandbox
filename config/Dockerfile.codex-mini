@@ -56,7 +56,7 @@ ARG CODEX_BASE_URL=""
 # build context. COPY it in, then fix ownership/permissions.
 COPY codex-config.toml /opt/ocs/codex/config.toml
 RUN if [ -z "${CODEX_BASE_URL}" ]; then \
-        echo "ERROR: codex project without CODEX_BASE_URL — set 'codex-base-url:' in opencode-sandbox-config.yaml" >&2; exit 1; \
+        echo "ERROR: codex project without CODEX_BASE_URL — rebuild aborted before the build (providers.ollama.settings.baseURL is missing from config/opencode.jsonc)" >&2; exit 1; \
     fi
 RUN chown "${USER_ID}:${GROUP_ID}" /opt/ocs/codex/config.toml \
     && chmod 0644 /opt/ocs/codex/config.toml
