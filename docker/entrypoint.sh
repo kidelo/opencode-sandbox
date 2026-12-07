@@ -185,8 +185,12 @@ done < /etc/intranet-endpoints.txt
 # Hostname endpoint pins (`hostname=ipv4`, one per line in
 # /etc/endpoint-pins.txt — the intranet-endpoints hostnames + the model
 # endpoint, resolved HOST-SIDE at derivation, empty when every host is an
-# IPv4 literal). The door pins them via --add-host into this container's
-# /etc/hosts (host-side resolution, IPv4 only — see bin/shared
+# IPv4 literal). NOT baked into the image (the pin files carry host-resolved
+# IPs that can change) — they arrive via the door-time ro-bind of the freshly
+# derived artifacts; absent = no hostnames (clean skip below). The door pins
+# them via --add-host into this container's /etc/hosts (Docker REGENERATES
+# /etc/hosts at every container start, so a changed host IP is picked up on
+# the next start; host-side resolution, IPv4 only — see bin/shared
 # resolve_host_ipv4); the firewall rule already targets the resolved IP via
 # the intranet-endpoints entry. What remains for the proxy: the hostnames
 # must be in no_proxy/NO_PROXY so HTTP clients (codex reqwest, opencode
@@ -203,7 +207,8 @@ fi
 
 # Hostname model-endpoint pins (`hostname=ipv4`, one per line in
 # /etc/model-endpoint.txt — empty when the model baseURL host is an IPv4
-# literal). Same mechanism as the endpoint pins above.
+# literal). Same mechanism as the endpoint pins above (not baked; ro-bound
+# live by the door, absent = clean skip).
 MODEL_EP_HOSTS=()
 if [[ -s /etc/model-endpoint.txt ]]; then
   while IFS='=' read -r me_host me_ip || [[ -n "${me_host:-}" ]]; do

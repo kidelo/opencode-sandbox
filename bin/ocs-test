@@ -143,7 +143,15 @@ EP_IP="${SUBNET_BASE%.0}.254"
 # the gosu dev drop; new case 32 asserts the bake + export). Bump so a cached
 # -test image without the new COPYs / entrypoint blocks is never silently
 # reused.
-TEST_API="21"
+# v22 REMOVES the model-endpoint.txt + endpoint-pins.txt artifact COPYs (the
+# pin files carry HOST-RESOLVED IPs that can change between builds — never
+# bake them). The pins reach the container per start instead: --add-host
+# (Docker regenerates /etc/hosts at EVERY container start) + the door-time
+# ro-bind of the freshly derived artifacts; the entrypoint reads the
+# ro-bound /etc/endpoint-pins.txt for no_proxy and skips cleanly when the
+# file is absent (harness containers have no bake anymore). Bump so a cached
+# -test image with the old IP-carrying bakes is never silently reused.
+TEST_API="22"
 
 # The test image is FROM the project's own engine base (the rebuild script's
 # OCS_TEST_BASE_IMAGE dispatch): pi projects test on ocs-pi-minimal, codex
@@ -354,6 +362,17 @@ CIDR="$(tr -d '[:space:]' < "${SANDBOX_CIDR_FILE}" 2>/dev/null || echo 10.77.0.0
   TEST_POLICY_NOLFILE="$(read_policy nofile || true)"
   TEST_POLICY_SECCOMP="$(read_policy seccomp || true)"
 
+  # OCS_* config-env cross-check values (case 32). docker exec does NOT inherit
+  # the entrypoint's exported env (it only lives in PID 1's environ), so the
+  # export itself is not observable from a case — instead the harness forwards
+  # the host-side derivation values as -e (the established POLICY_* pattern)
+  # and case 32 asserts the BAKED /etc/ocs-env.txt + /etc/agent-dns carry
+  # exactly these values. A mismatch means the image bake drifted from the
+  # host derivation.
+  TEST_OCS_SANDBOX_ID="${SANDBOX_ID}"
+  TEST_OCS_AGENT_DNS="$(tr -d '[:space:]' < "${OPENCODE_SANDBOX_DIR}/agent-dns" 2>/dev/null || echo deny)"
+  TEST_OCS_OPENCODE_PORT="${PORT}"
+
   sentinel_hex="$(head -c 8 /dev/urandom 2>/dev/null | od -An -tx1 2>/dev/null | tr -d ' \n' 2>/dev/null || true)"
 if [[ -n "${sentinel_hex}" ]]; then
   FWD_SENTINEL="ocs-fwd-${sentinel_hex}"
@@ -389,6 +408,9 @@ printf '%s\n' "${FWD_SENTINEL}" > "${FWD_MOUNT_DIR}/.ocs-fwd-sentinel"
   -e "POLICY_DISK=${TEST_POLICY_DISK}" \
   -e "POLICY_NOLFILE=${TEST_POLICY_NOLFILE}" \
   -e "POLICY_SECCOMP=${TEST_POLICY_SECCOMP}" \
+  -e "OCS_TEST_SANDBOX_ID=${TEST_OCS_SANDBOX_ID}" \
+  -e "OCS_TEST_AGENT_DNS=${TEST_OCS_AGENT_DNS}" \
+  -e "OCS_TEST_OPENCODE_PORT=${TEST_OCS_OPENCODE_PORT}" \
   -v "${FWD_MOUNT_DIR}:/mnt/ocs-fwd:rw" \
   "${EXTRA_TEST_MOUNTS[@]}" \
   "${RUN_FLAGS[@]}" \

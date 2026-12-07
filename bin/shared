@@ -1099,9 +1099,12 @@ derive_door_config() {
   # '<ipv4|hostname>:port'; a hostname host is resolved HOST-SIDE (IPv4 only —
   # resolve_host_ipv4) and the RESOLVED ip:port is what lands in the artifact
   # (iptables never resolves hostnames itself). Hostname pins (`hostname=ipv4`)
-  # go to endpoint-pins.txt → --add-host (the container's /etc/hosts) + the
-  # entrypoint's no_proxy list. The artifact is rewritten from the raw entries
-  # every derivation (stale resolved entries / pins never survive).
+  # go to endpoint-pins.txt → --add-host (Docker regenerates the container's
+  # /etc/hosts at EVERY start, so changed host IPs are picked up) + the
+  # entrypoint's no_proxy list (via the door-time ro-bind — the pin files are
+  # NEVER baked into the image; their host-resolved IPs can change). The
+  # artifact is rewritten from the raw entries every derivation (stale
+  # resolved entries / pins never survive).
   local end_host end_port end_ip o1 o2 o3 o4 o
   : > "${endpoint_pins_file}"
   : > "${intranet_endpoints}"
@@ -1279,8 +1282,9 @@ derive_door_config() {
   fi
   # Resolve a HOSTNAME host to its IPv4 address (host resolver — resolve_host_ipv4);
   # the firewall entry must carry a concrete IP (iptables never resolves
-  # hostnames). The mapping is pinned into the container via --add-host
-  # (model-endpoint.txt → the container's /etc/hosts), so every resolver
+  # hostnames). The mapping is pinned into the container via --add-host at
+  # EVERY start (Docker regenerates /etc/hosts per start; the pin files are
+  # never baked — their host-resolved IPs can change), so every resolver
   # (glibc/musl/Node/Rust) finds the hostname without any DNS.
   local base_url_ep_resolved
   if [[ "${ep_ipv4}" == true ]]; then

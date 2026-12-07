@@ -428,9 +428,12 @@ if [[ -f "${CONFIG_FILE}" ]]; then
   # '<ipv4|hostname>:port'; a hostname host is resolved HOST-SIDE (IPv4 only —
   # resolve_host_ipv4) and the RESOLVED ip:port is what lands in the artifact
   # (iptables never resolves hostnames itself). Hostname pins (`hostname=ipv4`)
-  # go to endpoint-pins.txt → --add-host (the container's /etc/hosts) + the
-  # entrypoint's no_proxy list. The artifact is rewritten from the raw entries
-  # every rebuild (stale resolved entries / pins never survive).
+  # go to endpoint-pins.txt → --add-host (Docker regenerates the container's
+  # /etc/hosts at EVERY start, so changed host IPs are picked up) + the
+  # entrypoint's no_proxy list (via the door-time ro-bind — the pin files are
+  # NEVER baked into the image; their host-resolved IPs can change). The
+  # artifact is rewritten from the raw entries every rebuild (stale resolved
+  # entries / pins never survive).
   : > "${STAGE_DIR}/endpoint-pins.txt"
   : > "${INTRANET_ENDPOINTS}"
   while IFS= read -r endpoint || [[ -n "${endpoint}" ]]; do
@@ -499,9 +502,11 @@ if [[ -f "${CONFIG_FILE}" ]]; then
   MODEL_BASE_URL="$(jsonc_base_url)" || exit 1
   # Shape: http(s):// <ipv4 | hostname> :port [/path] — a hostname host is
   # resolved HOST-SIDE below (IPv4 only) and pinned into the container via
-  # --add-host (model-endpoint.txt); the agent never needs container DNS for
-  # it (the agent-dns gate stays intact). Validated step-wise (same rules as
-  # derive_door_config in bin/shared — no big regex).
+  # --add-host at EVERY start (Docker regenerates /etc/hosts per start; the
+  # pin files are never baked — their host-resolved IPs can change); the
+  # agent never needs container DNS for it (the agent-dns gate stays intact).
+  # Validated step-wise (same rules as derive_door_config in bin/shared — no
+  # big regex).
   case "${MODEL_BASE_URL}" in
     http://*|https://*) : ;;
     *)
@@ -547,7 +552,8 @@ if [[ -f "${CONFIG_FILE}" ]]; then
   MB_IP="${MB_HOST}"
   if [[ "${MB_EP4}" == false ]]; then
     # Hostname endpoint: resolve HOST-SIDE (IPv4 only). The mapping is pinned
-    # into the container via --add-host (model-endpoint.txt) so every resolver
+    # into the container via --add-host at EVERY start (Docker regenerates
+    # /etc/hosts per start; the pin files are never baked) so every resolver
     # (glibc/musl/Node/Rust) finds it in /etc/hosts before any DNS — the
     # agent-dns gate stays intact. The firewall entry carries the resolved IP.
     MB_IP="$(resolve_host_ipv4 "${MB_HOST}")" || exit 1
@@ -563,8 +569,9 @@ if [[ -f "${CONFIG_FILE}" ]]; then
     MODEL_BASE_EP="${MB_IP}:${MB_PORT}"
   else
     # IPv4 literal: always commit a (possibly empty) model-endpoint.txt so the
-    # unconditional image COPY succeeds and stale host pins from earlier configs
-    # are overwritten (the commit renames staged files over the committed ones).
+    # door-time ro-bind source exists and stale host pins from earlier configs
+    # are overwritten (the commit renames staged files over the committed
+    # ones). Not baked anymore (v0.31) — the ro-bind reads it live.
     MODEL_BASE_EP="${MB_HOST}:${MB_PORT}"
     : > "${STAGE_DIR}/model-endpoint.txt"
     chmod u=rw,go=r "${STAGE_DIR}/model-endpoint.txt"

@@ -106,7 +106,9 @@ host-ports:
 # bypassing the proxy (e.g. on-prem services). Format: <ipv4|hostname>:port
 # (e.g. 10.0.0.5:3306 or myserver.bylocal.local:3306). Hostnames are resolved
 # HOST-SIDE at derivation time (IPv4 only) and pinned into the container via
-# --add-host (endpoint-pins.txt → /etc/hosts), so the agent resolves them
+# --add-host (endpoint-pins.txt → /etc/hosts, regenerated at every container
+# start since v0.31 — the pins are never baked into the image, so a changed
+# host IP is picked up on the next start), so the agent resolves them
 # without container DNS — the agent-dns gate stays intact. Requires a rebuild.
 intranet-endpoints:
   # - 10.0.0.5:3306

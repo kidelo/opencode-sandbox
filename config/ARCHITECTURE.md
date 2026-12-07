@@ -128,7 +128,11 @@ intact). The firewall allowlist (`intranet-endpoints.txt`) carries the
 RESOLVED `ipv4:port` (iptables never resolves hostnames), and the entrypoint
 adds the hostname to `no_proxy`/`NO_PROXY` so model traffic bypasses squid.
 An IPv4-literal baseURL commits an EMPTY `model-endpoint.txt` (stale-pin
-hygiene). All Dockerfile profiles `COPY model-endpoint.txt` unconditionally.
+hygiene). The pin artifacts are **never baked into the image** (v0.31 — their
+host-resolved IPs can change between builds): no `Dockerfile.*` copies
+`model-endpoint.txt`/`endpoint-pins.txt` anymore; Docker regenerates the
+container's `/etc/hosts` at EVERY start from the per-start `--add-host` flags,
+and the door ro-binds the freshly derived pin files live.
 
 Since v0.30 the SAME mechanism is generalized for `intranet-endpoints`:
 entries are `<ipv4|hostname>:port` (e.g. `myserver.bylocal.local:3306`). A

@@ -60,15 +60,12 @@ COPY squid-whitelist.txt /etc/squid/squid-whitelist.txt
 # --- firewall configuration ---------------------------------------------------
 COPY host-ports.txt /etc/host-ports.txt
 COPY intranet-endpoints.txt /etc/intranet-endpoints.txt
-# Hostname model-endpoint pins (`hostname=ipv4`, empty when the baseURL host
-# is an IPv4 literal) — the entrypoint adds these hostnames to no_proxy so
-# model traffic bypasses squid; the door-time --add-host pins them in /etc/hosts.
-COPY model-endpoint.txt /etc/model-endpoint.txt
-# Hostname endpoint pins (`hostname=ipv4`, one per line — the intranet-
-# endpoints hostnames + the model endpoint, resolved HOST-SIDE at derivation;
-# empty when every host is an IPv4 literal) — the door pins them via
-# --add-host into /etc/hosts and the entrypoint adds them to no_proxy.
-COPY endpoint-pins.txt /etc/endpoint-pins.txt
+# NOTE: hostname endpoint pins (model-endpoint.txt / endpoint-pins.txt) are
+# deliberately NOT baked into the image — they carry host-RESOLVED IPs that
+# can change between builds. Every door pins them per start via --add-host
+# (Docker regenerates the container's /etc/hosts at EVERY container start)
+# and ro-binds the freshly derived artifacts; the entrypoint reads the
+# ro-bound /etc/endpoint-pins.txt for no_proxy and skips cleanly when absent.
 # Config env vars (`OCS_*`, one key=value per line — derived from
 # opencode-sandbox-config.yaml; empty when the project sets none) — the
 # entrypoint exports them before the gosu dev drop.
