@@ -52,7 +52,7 @@ but have no published GitHub release.
 
 - Tag (published): `RELEASE_V0.33-KIDELO` (2026-12-07)
 - Date: 2026-12-07
-- Commit: `<pending>`
+- Commit: `9bbcbf0`
 
 ---
 
