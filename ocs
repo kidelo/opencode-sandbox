@@ -79,7 +79,8 @@ the current directory is used.
 
 per-project policy (opencode-sandbox-config.yaml, see README "Per-project policy"):
   cpus: <num>  memory: <Nk|Nm|Ng>  pids: <int>  disk: <Nk|Nm|Ng>  nofile: <int>  timeout: <sec>  model: <provider/name>
-  Defaults when unset: cpus=2.0, memory=4g, pids=256, disk=8g, nofile=8192, timeout=0 (none), model=shared.
+  Defaults when unset: cpus=2.0, memory=4g, pids=256, disk=8g, nofile=8192, timeout=0 (none),
+  model = the project's model: key, else the config/opencode.jsonc top-level model pin.
 
 extra hardening (see README "Extra hardening"):
   seccomp: on|off (default on)         — Docker's default seccomp profile; 'off' is an explicit opt-out.

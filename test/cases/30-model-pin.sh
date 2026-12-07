@@ -68,8 +68,10 @@ if [[ -x /opt/ocs/pi-agent/bin/pi ]]; then
 
 elif [[ -x /opt/ocs/codex/bin/codex ]]; then
   # ---- codex engine (codex-mini / codex-full) ----------------------------
-  # The codex config.toml is the door-time ro-bound derived artifact
-  # (/home/dev/.codex/config.toml over the image bake). Codex has no
+  # The codex config.toml is the entrypoint-seeded derived artifact
+  # ($CODEX_HOME/config.toml, seeded from /opt/ocs/codex — the door-time ro
+  # binds land on the IMAGE-BAKE paths, not on $CODEX_HOME, so codex's
+  # config.toml write-back (memory/trust settings) works). Codex has no
   # model-listing CLI, so the assertions are config-shape based: the
   # top-level `model` pin must be the first catalog id, the provider table
   # must carry the ollama endpoint + the responses wire API, and the
@@ -77,7 +79,7 @@ elif [[ -x /opt/ocs/codex/bin/codex ]]; then
   # 0.174.0 has no per-model [models.<id>] tables, and keys with `:` are
   # invalid TOML anyway).
   CODEX_CONFIG="/home/dev/.codex/config.toml"
-  [[ -f "${CODEX_CONFIG}" ]] || fail "codex config.toml not found at ${CODEX_CONFIG} (not bound/seeds?)"
+  [[ -f "${CODEX_CONFIG}" ]] || fail "codex config.toml not found at ${CODEX_CONFIG} (entrypoint seed missing?)"
   PINNED_MODEL="$(sed -n 's/^model[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' "${CODEX_CONFIG}" | head -1)"
   [[ -n "${PINNED_MODEL}" ]] || fail "codex config.toml has no top-level model pin"
   grep -q 'model_provider[[:space:]]*=[[:space:]]*"ollama-local"' "${CODEX_CONFIG}" \
@@ -88,13 +90,42 @@ elif [[ -x /opt/ocs/codex/bin/codex ]]; then
     || fail "codex provider does not use wire_api=responses"
   grep -q 'model_context_window[[:space:]]*=[[:space:]]*[0-9][0-9]*' "${CODEX_CONFIG}" \
     || fail "codex config.toml lacks a numeric model_context_window (context meter would be broken)"
+  # The derived model catalog (codex-models.json, referenced via
+  # model_catalog_json): the config must point at $CODEX_HOME/models.json and
+  # the seeded catalog must be valid JSON with the required ModelInfo fields
+  # (codex 0.174.0 refuses a catalog entry missing slug/display_name/
+  # supported_reasoning_levels/shell_type/visibility/supported_in_api/
+  # priority/support_verbosity/default_verbosity/apply_patch_tool_type/
+  # truncation_policy/experimental_supported_tools, or instructions).
+  CATALOG_REF="$(sed -n 's/^model_catalog_json[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' "${CODEX_CONFIG}" | head -1)"
+  [[ -n "${CATALOG_REF}" ]] || fail "codex config.toml lacks the model_catalog_json pin"
+  CODEX_MODELS="${CATALOG_REF}"
+  [[ -f "${CODEX_MODELS}" ]] || fail "codex model catalog not found at ${CODEX_MODELS} (model_catalog_json target missing?)"
+  python3 - "${CODEX_MODELS}" <<'PYEOF' || fail "codex model catalog ${CODEX_MODELS} is invalid (missing required ModelInfo fields?)"
+import json, sys
+cat = json.load(open(sys.argv[1]))
+models = cat.get("models")
+assert isinstance(models, list) and models, "catalog has no models"
+req = ("slug", "display_name", "supported_reasoning_levels", "shell_type",
+       "visibility", "supported_in_api", "priority", "support_verbosity",
+       "default_verbosity", "apply_patch_tool_type", "truncation_policy",
+       "experimental_supported_tools")
+for m in models:
+    for k in req:
+        assert k in m, "model entry missing required field: " + k
+    assert m.get("base_instructions") or (m.get("model_messages") or {}).get("instructions_template"), \
+        "model entry missing instructions (base_instructions / model_messages.instructions_template)"
+    tp = m.get("truncation_policy") or {}
+    assert tp.get("mode") in ("tokens", "bytes") and isinstance(tp.get("limit"), int), \
+        "model entry has an invalid truncation_policy"
+PYEOF
   # The pinned model id must appear in the catalog (config/opencode.jsonc is
   # mounted read-only at /etc/opencode/opencode.jsonc like every other door).
   CFG="${OPENCODE_CONFIG:-/etc/opencode/opencode.jsonc}"
   if [[ -e "${CFG}" ]]; then
     grep -Fq "${PINNED_MODEL}" "${CFG}" \
       || fail "codex model pin '${PINNED_MODEL}' is not in the catalog (${CFG})"
-    pass "codex catalog pin '${PINNED_MODEL}' + ollama-local provider + context window present"
+    pass "codex catalog pin '${PINNED_MODEL}' + ollama-local provider + context window + derived model catalog present"
   else
     echo "SKIP: ${CFG} not mounted — codex config shape verified, catalog cross-check skipped"
     exit 0

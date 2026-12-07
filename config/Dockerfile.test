@@ -75,6 +75,19 @@ COPY squid-whitelist.txt /etc/squid/squid-whitelist.txt
 # --- firewall configuration ---------------------------------------------------
 COPY host-ports.txt /etc/host-ports.txt
 COPY intranet-endpoints.txt /etc/intranet-endpoints.txt
+# Hostname model-endpoint pins (`hostname=ipv4`, empty when the baseURL host
+# is an IPv4 literal) — the entrypoint adds these hostnames to no_proxy so
+# model traffic bypasses squid; the door-time --add-host pins them in /etc/hosts.
+COPY model-endpoint.txt /etc/model-endpoint.txt
+# Hostname endpoint pins (`hostname=ipv4`, one per line — the intranet-
+# endpoints hostnames + the model endpoint, resolved HOST-SIDE at derivation;
+# empty when every host is an IPv4 literal) — the door pins them via
+# --add-host into /etc/hosts and the entrypoint adds them to no_proxy.
+COPY endpoint-pins.txt /etc/endpoint-pins.txt
+# Config env vars (`OCS_*`, one key=value per line — derived from
+# opencode-sandbox-config.yaml; empty when the project sets none) — the
+# entrypoint exports them before the gosu dev drop.
+COPY ocs-env.txt /etc/ocs-env.txt
 COPY agent-dns /etc/agent-dns
 COPY landlock /etc/landlock
 COPY egress-audit /etc/egress-audit
@@ -112,15 +125,17 @@ RUN if [ -n "${HARNESS_EP_IP}" ]; then \
 COPY pi-models.json /opt/ocs/pi-agent/models.json
 RUN chown "${USER_ID}:${GROUP_ID}" /opt/ocs/pi-agent/models.json \
     && chmod 0644 /opt/ocs/pi-agent/models.json
-# --- per-project codex config.toml (codex test images only) -------------------
-# codex-config.toml is staged into the build context ONLY for codex projects
-# (bin/ocs-rebuild-container stages it for codex-mini/codex-full and the
-# codex test image; a stub exists for every project so this COPY can stay
-# unconditional like pi-models.json above). Non-codex test images have no
-# codex binary and never read it, so the stub is inert.
+# --- per-project codex config.toml + models.json (codex test images only) ----
+# codex-config.toml + codex-models.json are staged into the build context ONLY
+# for codex projects (bin/ocs-rebuild-container stages them for
+# codex-mini/codex-full and the codex test image; stubs exist for every
+# project so these COPYs can stay unconditional like pi-models.json above).
+# Non-codex test images have no codex binary and never read them, so the stubs
+# are inert.
 COPY codex-config.toml /opt/ocs/codex/config.toml
-RUN chown "${USER_ID}:${GROUP_ID}" /opt/ocs/codex/config.toml \
-    && chmod 0644 /opt/ocs/codex/config.toml
+COPY codex-models.json /opt/ocs/codex/models.json
+RUN chown "${USER_ID}:${GROUP_ID}" /opt/ocs/codex/config.toml /opt/ocs/codex/models.json \
+    && chmod 0644 /opt/ocs/codex/config.toml /opt/ocs/codex/models.json
 # --- per-project claude base url (claude test images only) --------------------
 # claude-base-url is staged into the build context ONLY for claude projects
 # (bin/ocs-rebuild-container stages it for claude-mini/claude-full; a stub

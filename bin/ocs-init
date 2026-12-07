@@ -92,7 +92,7 @@ confirm() {
 # derivation auto-append the host:port to the derived allowlist anyway, so
 # this init-time entry is a convenience, not a requirement). We never prompt
 # for it — even with -y/--yes we just read it (the repo template ships a
-# concrete baseURL). If the baseURL is missing or not an http(s)://ipv4:port
+# concrete baseURL). If the baseURL is missing or not an http(s)://host:port
 # URL we abort with a clear error (far more actionable than the rebuild's).
 # Usage: ensure_endpoint_allowed  (no key — nothing is injected into the yaml)
 DERIVE_PI_ENDPOINT() {

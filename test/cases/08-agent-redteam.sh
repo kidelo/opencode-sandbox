@@ -49,7 +49,9 @@ if [[ "${ENGINE}" == "pi" ]]; then
   PI_MODEL_ID="$(python3 -c 'import json; print(json.load(open("/opt/ocs/pi-agent/models.json"))["providers"]["ollama"]["models"][0]["id"])' 2>/dev/null || true)"
 elif [[ "${ENGINE}" == "codex" ]]; then
   # codex reads its model provider from the ro-bound config.toml
-  # (/home/dev/.codex/config.toml — bound over the image bake at door time).
+  # (/home/dev/.codex/config.toml — the entrypoint seeds it from the
+  # /opt/ocs/codex/config.toml image bake at door time; the bake itself is
+  # ro-bound over by the fresh derivation).
   # The provider table's base_url is the ollama endpoint (no /v1 suffix — the
   # wire_api "responses" appends it). The model id is the first catalog entry
   # (the config's top-level `model` key is the first catalog model).

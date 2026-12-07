@@ -55,11 +55,16 @@ ARG CODEX_BASE_URL=""
 # RUN can generate: a RUN runs on the container filesystem and cannot see the
 # build context. COPY it in, then fix ownership/permissions.
 COPY codex-config.toml /opt/ocs/codex/config.toml
+# codex-models.json — the derived model catalog (the sibling artifact
+# build_codex_config_toml() emits next to codex-config.toml). The config's
+# model_catalog_json points at $CODEX_HOME/models.json; the entrypoint seeds
+# both artifacts from /opt/ocs/codex into the writable $CODEX_HOME.
+COPY codex-models.json /opt/ocs/codex/models.json
 RUN if [ -z "${CODEX_BASE_URL}" ]; then \
         echo "ERROR: codex project without CODEX_BASE_URL — rebuild aborted before the build (providers.ollama.settings.baseURL is missing from config/opencode.jsonc)" >&2; exit 1; \
     fi
-RUN chown "${USER_ID}:${GROUP_ID}" /opt/ocs/codex/config.toml \
-    && chmod 0644 /opt/ocs/codex/config.toml
+RUN chown "${USER_ID}:${GROUP_ID}" /opt/ocs/codex/config.toml /opt/ocs/codex/models.json \
+    && chmod 0644 /opt/ocs/codex/config.toml /opt/ocs/codex/models.json
 
 # --- squid proxy configuration ----------------------------------------------
 COPY squid.conf /etc/squid/squid.conf
@@ -68,6 +73,19 @@ COPY squid-whitelist.txt /etc/squid/squid-whitelist.txt
 # --- firewall configuration ---------------------------------------------------
 COPY host-ports.txt /etc/host-ports.txt
 COPY intranet-endpoints.txt /etc/intranet-endpoints.txt
+# Hostname model-endpoint pins (`hostname=ipv4`, empty when the baseURL host
+# is an IPv4 literal) — the entrypoint adds these hostnames to no_proxy so
+# model traffic bypasses squid; the door-time --add-host pins them in /etc/hosts.
+COPY model-endpoint.txt /etc/model-endpoint.txt
+# Hostname endpoint pins (`hostname=ipv4`, one per line — the intranet-
+# endpoints hostnames + the model endpoint, resolved HOST-SIDE at derivation;
+# empty when every host is an IPv4 literal) — the door pins them via
+# --add-host into /etc/hosts and the entrypoint adds them to no_proxy.
+COPY endpoint-pins.txt /etc/endpoint-pins.txt
+# Config env vars (`OCS_*`, one key=value per line — derived from
+# opencode-sandbox-config.yaml; empty when the project sets none) — the
+# entrypoint exports them before the gosu dev drop.
+COPY ocs-env.txt /etc/ocs-env.txt
 COPY agent-dns /etc/agent-dns
 COPY landlock /etc/landlock
 COPY egress-audit /etc/egress-audit

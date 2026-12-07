@@ -374,9 +374,7 @@ build_pi_models_json() {
   fi
   # Derive the pi models.json via the standalone python transform
   # (build_pi_models_json_python), which reads the catalog + base_url and
-  # emits the baked models.json to a temp file. Then atomically move it into
-  # place. NOTE: build_pi_models_json_python writes to $out_path directly; the
-  # temp-file dance below is redundant, so delegate and let it write out_path.
+  # writes the baked models.json straight to $out_path.
   if ! build_pi_models_json_python "${out_path}" "${base_url}"; then
     echo "ERROR: failed to derive the pi models.json from config/opencode.jsonc (bad catalog?)." >&2
     echo "  'providers.ollama.models' must be a map of {name, modelID, limit.{context,output}}." >&2
@@ -637,6 +635,11 @@ PYEOF
 # ID"), and the built-in one defaults to a cloud endpoint — so the explicit
 # table must use a renamed id ("ollama-local"; verified working end-to-end).
 #
+# Emits TWO artifacts (they are coupled — the config.toml's model_catalog_json
+# points at the catalog file): the config.toml at $1 AND the model catalog
+# `codex-models.json` as a SIBLING of $1 (same dir, fixed name). The catalog
+# file REPLACES codex's bundled model catalog (via model_catalog_json), so the
+# /model picker lists exactly the jsonc catalog models — no OpenAI built-ins.
 # Emits nothing and returns 1 on any error; callers `set -e` handle it.
 # ---------------------------------------------------------------------------
 build_codex_config_toml() {
@@ -652,14 +655,19 @@ build_codex_config_toml() {
     exit 1
   fi
   # The python transform (build_codex_config_toml_python) reads the catalog +
-  # base_url and emits the config.toml to $out_path directly.
+  # base_url and emits the config.toml to $out_path + the sibling
+  # codex-models.json directly.
   if ! build_codex_config_toml_python "${out_path}" "${base_url}"; then
     echo "ERROR: failed to derive the codex config.toml from config/opencode.jsonc (bad catalog?)." >&2
     echo "  'providers.ollama.models' must be a map of {name, modelID, limit.{context,output}}." >&2
     exit 1
   fi
-  chown "${USER_ID:-$(id -u)}:${GROUP_ID:-$(id -g)}" "${out_path}" 2>/dev/null || true
-  chmod 0644 "${out_path}" 2>/dev/null || true
+  # chown/chmod BOTH artifacts so a docker COPY lands them dev-owned (the
+  # build dir is 0700 host-side; COPY preserves the mode bits).
+  local models_json
+  models_json="$(dirname -- "${out_path}")/codex-models.json"
+  chown "${USER_ID:-$(id -u)}:${GROUP_ID:-$(id -g)}" "${out_path}" "${models_json}" 2>/dev/null || true
+  chmod 0644 "${out_path}" "${models_json}" 2>/dev/null || true
 }
 
 # ---------------------------------------------------------------------------
@@ -759,9 +767,18 @@ for key, entry in models.items():
 # and codex's built-in search would need the internet.
 # No per-model [models.<id>] tables: the schema only holds
 # [models.new_thread] (and TOML keys with ':' in an unquoted table name are
-# invalid — verified: the config load fails). Model metadata comes from
-# codex's built-in fallback (a benign warning); model_context_window is set
-# from the catalog so the auto-compact threshold matches the real limit.
+# invalid — verified: the config load fails). Model metadata comes from the
+# derived codex-models.json catalog file (model_catalog_json below);
+# model_context_window is set from the catalog so the auto-compact threshold
+# matches the real limit.
+#
+# model_catalog_json: points codex at the DERIVED catalog file (a sibling of
+# the config.toml, same staging dir). Verified against codex 0.174.0
+# (config/mod.rs): the field replaces the bundled model catalog for the
+# process ("When set, this replaces the bundled catalog for the current
+# process"), so the /model picker lists EXACTLY the jsonc catalog models —
+# no OpenAI built-ins, no "Model metadata not found". The path is absolute
+# (AbsolutePathBuf) and resolved relative to $CODEX_HOME at runtime.
 lines = [
     "# Derived from config/opencode.jsonc (providers.ollama) — do not edit by hand.",
     "# Regenerated at every `ocs rebuild` / door run (build_codex_config_toml).",
@@ -769,6 +786,7 @@ lines = [
     'model = "%s"' % ids[0],
     'web_search = "disabled"',
     "model_context_window = %d" % ctx,
+    'model_catalog_json = "/home/dev/.codex/models.json"',
     "",
     "[model_providers.ollama-local]",
     'name = "Ollama (sandbox)"',
@@ -782,6 +800,70 @@ lines = [
 
 with open(out_path, "w", encoding="utf-8") as fh:
     fh.write("\n".join(lines))
+
+# --- sibling catalog file: codex-models.json ------------------------------
+# Schema VERIFIED against codex 0.174.0 (protocol/src/openai_models.rs,
+# struct ModelInfo — no deny_unknown_fields). Required (no serde default,
+# and NOT an Option — Option fields are implicitly optional for serde):
+# slug, display_name, description (Option — null ok, but keep it present),
+# supported_reasoning_levels, shell_type, visibility, supported_in_api,
+# priority, support_verbosity, default_verbosity (Option<Verbosity>),
+# apply_patch_tool_type (Option), truncation_policy,
+# experimental_supported_tools (Vec — MUST be present, empty list ok).
+# Every entry ALSO needs instructions: the deserializer refuses a model
+# without `base_instructions` OR `model_messages.instructions_template`
+# ("missing both base_instructions and model_messages.instructions_template").
+# Wire values verified: ReasoningEffort = none/minimal/low/medium/high/xhigh/
+# max/ultra (openai_models.rs FromStr); ModelVisibility = list/hide/none
+# (lowercase); ConfigShellToolType = unified_exec/disabled (snake_case,
+# "shell_command" is an alias of unified_exec); Verbosity = low/medium/high
+# (lowercase); TruncationMode = tokens/bytes (snake_case).
+# `base_instructions` is the LEGACY top-level field — the deserializer
+# promotes it into model_messages.instructions_template (verified). It is
+# plain text (no template placeholders) — the bundled catalog's
+# instructions_template is literal prose too.
+models_json_path = out_path.rsplit("/", 1)[0] + "/codex-models.json"
+BASE_INSTRUCTIONS = (
+    "You are an AI coding agent. You and the user share a workspace, and your "
+    "job is to collaborate with them until their intended goal is completely "
+    "handled.\n\n"
+    "Follow the user's requests, keep changes focused and correct, verify your "
+    "work when you can, and communicate clearly. Prefer minimal, maintainable "
+    "solutions consistent with the existing codebase."
+)
+catalog_models = []
+for key, entry in models.items():
+    mid = canonicalize(entry.get("modelID", ""))
+    limit = entry.get("limit") or {}
+    catalog_models.append({
+        "slug": mid,
+        "display_name": entry.get("name") or mid,
+        "description": entry.get("description"),
+        "supported_reasoning_levels": [
+            {"effort": "medium", "description": "Balances speed and reasoning depth for everyday tasks"},
+            {"effort": "high", "description": "Greater reasoning depth for complex problems"},
+            {"effort": "xhigh", "description": "Extra high reasoning depth for complex problems"},
+        ],
+        "shell_type": "unified_exec",
+        "visibility": "list",
+        "supported_in_api": True,
+        "priority": len(catalog_models),
+        "support_verbosity": False,
+        "default_verbosity": "medium",
+        "apply_patch_tool_type": "freeform",
+        "truncation_policy": {"mode": "tokens", "limit": 10000},
+        "experimental_supported_tools": [],
+        "context_window": limit.get("context"),
+        "base_instructions": BASE_INSTRUCTIONS,
+    })
+
+import os
+catalog_dir = os.path.dirname(models_json_path)
+if catalog_dir and not os.path.isdir(catalog_dir):
+    os.makedirs(catalog_dir)
+with open(models_json_path, "w", encoding="utf-8") as fh:
+    json.dump({"models": catalog_models}, fh, indent=2)
+    fh.write("\n")
 PYEOF
 }
 
@@ -836,6 +918,7 @@ derive_door_config() {
   local squid_whitelist="${stage_dir}/squid-whitelist.txt"
   local host_ports="${stage_dir}/host-ports.txt"
   local intranet_endpoints="${stage_dir}/intranet-endpoints.txt"
+  local intranet_raw="${stage_dir}/intranet-raw.txt"
   local env_passthrough="${stage_dir}/env-passthrough.txt"
   local env_static="${stage_dir}/env.txt"
   local volume_mounts="${stage_dir}/volume-mounts.txt"
@@ -854,11 +937,14 @@ derive_door_config() {
   local claude_model_file="${stage_dir}/claude-model"
   local opencode_port_file="${stage_dir}/opencode-port"
   local cidr_file="${stage_dir}/sandbox-network-cidr.txt"
+  local model_endpoint_file="${stage_dir}/model-endpoint.txt"
+  local endpoint_pins_file="${stage_dir}/endpoint-pins.txt"
+  local ocs_env_file="${stage_dir}/ocs-env.txt"
 
   # Start every list artifact empty (the parse loop appends).
   : > "${squid_whitelist}"
   : > "${host_ports}"
-  : > "${intranet_endpoints}"
+  : > "${intranet_raw}"
   : > "${env_passthrough}"
   : > "${env_static}"
   : > "${volume_mounts}"
@@ -918,7 +1004,7 @@ derive_door_config() {
       case "${section}" in
         http-domain-whitelist) echo "${value}" >> "${squid_whitelist}" ;;
         host-ports)            echo "${value}" >> "${host_ports}" ;;
-        intranet-endpoints)    echo "${value}" >> "${intranet_endpoints}" ;;
+        intranet-endpoints)    echo "${value}" >> "${intranet_raw}" ;;
         sensitive-paths)       echo "${value}" >> "${sensitive_paths}" ;;
         pi-plugins)            printf '%s ' "${value}" >> "${pi_plugins}" ;;
       esac
@@ -1009,27 +1095,56 @@ derive_door_config() {
       exit 1
     fi
   done < "${host_ports}"
+  # Validate + resolve every intranet-endpoints entry. Entries are
+  # '<ipv4|hostname>:port'; a hostname host is resolved HOST-SIDE (IPv4 only —
+  # resolve_host_ipv4) and the RESOLVED ip:port is what lands in the artifact
+  # (iptables never resolves hostnames itself). Hostname pins (`hostname=ipv4`)
+  # go to endpoint-pins.txt → --add-host (the container's /etc/hosts) + the
+  # entrypoint's no_proxy list. The artifact is rewritten from the raw entries
+  # every derivation (stale resolved entries / pins never survive).
+  local end_host end_port end_ip o1 o2 o3 o4 o
+  : > "${endpoint_pins_file}"
+  : > "${intranet_endpoints}"
   while IFS= read -r endpoint || [[ -n "${endpoint}" ]]; do
     [[ -z "${endpoint}" ]] && continue
-    if [[ ! "${endpoint}" =~ ^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}:[1-9][0-9]*$ ]]; then
-      echo "ERROR: intranet-endpoints entry '${endpoint}' is not a valid 'ipv4:port'." >&2
+    if [[ ! "${endpoint}" =~ ^[^:]+:[1-9][0-9]*$ ]]; then
+      echo "ERROR: intranet-endpoints entry '${endpoint}' is not a valid '<ipv4|hostname>:port' (e.g. 10.0.0.5:3306 or myserver.bylocal.local:3306)." >&2
       exit 1
     fi
-    local end_port="${endpoint##*:}"
+    end_host="${endpoint%%:*}"
+    end_port="${endpoint##*:}"
     if (( ${#end_port} > 5 )) || (( end_port > 65535 )); then
       echo "ERROR: intranet-endpoints entry '${endpoint}' has an invalid port (must be 1-65535)." >&2
       exit 1
     fi
-    local end_ip="${endpoint%%:*}"
-    local o1 o2 o3 o4 o
-    IFS='.' read -r o1 o2 o3 o4 <<< "${end_ip}"
-    for o in "${o1}" "${o2}" "${o3}" "${o4}"; do
-      if (( o > 255 )); then
-        echo "ERROR: intranet-endpoints entry '${endpoint}' has an invalid octet '${o}' (must be 0-255)." >&2
-        exit 1
-      fi
-    done
-  done < "${intranet_endpoints}"
+    if [[ "${end_host}" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]]; then
+      # IPv4 literal — enforce octet ranges (iptables would reject 999.x.x.x
+      # at container start; fail the derivation with a clear message instead).
+      IFS='.' read -r o1 o2 o3 o4 <<< "${end_host}"
+      for o in "${o1}" "${o2}" "${o3}" "${o4}"; do
+        if (( o > 255 )); then
+          echo "ERROR: intranet-endpoints entry '${endpoint}' has an invalid octet '${o}' (must be 0-255)." >&2
+          exit 1
+        fi
+      done
+      end_ip="${end_host}"
+    elif [[ ! "${end_host}" =~ ^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*$ ]]; then
+      echo "ERROR: intranet-endpoints entry '${endpoint}' has an invalid host '${end_host}' (expected an IPv4 literal or a hostname)." >&2
+      exit 1
+    else
+      # Hostname — resolve HOST-SIDE (IPv4 only) and pin the mapping into the
+      # container via --add-host (endpoint-pins.txt), so the agent never needs
+      # container DNS for it (the agent-dns gate stays intact).
+      end_ip="$(resolve_host_ipv4 "${end_host}")" || exit 1
+      echo ">> intranet-endpoints host '${end_host}' resolved host-side to ${end_ip} (IPv4; pinned via --add-host)"
+      printf '%s=%s\n' "${end_host}" "${end_ip}" >> "${endpoint_pins_file}"
+    fi
+    printf '%s:%s\n' "${end_ip}" "${end_port}" >> "${intranet_endpoints}"
+  done < "${intranet_raw}"
+  # The raw entries are staging-internal (resolved into
+  # intranet-endpoints.txt) — drop them so they never land in the build dir.
+  rm -f -- "${intranet_raw}"
+  chmod u=rw,go=r "${endpoint_pins_file}"
   while IFS= read -r pline || [[ -n "${pline}" ]]; do
     for ptok in ${pline}; do
       [[ -z "${ptok}" ]] && continue
@@ -1066,6 +1181,35 @@ derive_door_config() {
   } > "${policy_file}"
   chmod u=rw,go= "${policy_file}"
 
+  # --- ocs-env.txt: the project config as container env vars (OCS_* prefix) --
+  # The entrypoint exports every OCS_* line of /etc/ocs-env.txt before the
+  # gosu dev drop, so the agent sees the project's own policy/hardening config
+  # as environment variables (its resource limits, engine config, identity)
+  # instead of guessing. Only SET keys are written — an unset knob stays unset
+  # (no empty-string noise). The file is image-baked + ro-bound live at door
+  # time, so a config edit reaches the container on the next door run.
+  {
+    if [[ -n "${SANDBOX_ID:-}" ]]; then
+      printf 'OCS_SANDBOX_ID=%s\n'         "${SANDBOX_ID}"
+      printf 'OCS_SANDBOX_NAME=%s\n'       "${SANDBOX_ID%%-*}"
+    fi
+    printf 'OCS_AGENT_DNS=%s\n'            "${cfg_agent_dns}"
+    printf 'OCS_OPENCODE_PORT=%s\n'        "${cfg_opencode_port}"
+    printf 'OCS_MODEL=%s\n'                "${cfg_model}"
+    printf 'OCS_CPUS=%s\n'                 "${cfg_cpus}"
+    printf 'OCS_MEMORY=%s\n'               "${cfg_memory}"
+    printf 'OCS_PIDS=%s\n'                 "${cfg_pids}"
+    printf 'OCS_DISK=%s\n'                 "${cfg_disk}"
+    printf 'OCS_TIMEOUT=%s\n'              "${cfg_timeout}"
+    printf 'OCS_NOFILE=%s\n'               "${cfg_nofile}"
+    printf 'OCS_SECCOMP=%s\n'              "${cfg_seccomp}"
+    printf 'OCS_LANDLOCK=%s\n'             "${cfg_landlock}"
+    printf 'OCS_EGRESS_AUDIT=%s\n'         "${cfg_egress_audit}"
+  } > "${ocs_env_file}"
+  # Drop the unset keys (empty value) so the exported env has no noise.
+  grep -v '=$' "${ocs_env_file}" > "${ocs_env_file}.tmp" && mv -f -- "${ocs_env_file}.tmp" "${ocs_env_file}"
+  chmod u=rw,go=r "${ocs_env_file}"
+
   # ---------------------------------------------------------------------------
   # Model endpoint for every engine: config/opencode.jsonc
   # (providers.ollama.settings.baseURL) is the SINGLE source — the per-engine
@@ -1073,24 +1217,103 @@ derive_door_config() {
   # Read once here, then:
   #   - auto-allowed: its host:port is appended to the derived
   #     intranet-endpoints.txt when absent, so the firewall always lets the
-  #     containers reach the model endpoint (no manual entry to maintain)
+  #     containers reach the model endpoint (no manual entry to maintain).
+  #     A HOSTNAME host is resolved HOST-SIDE (IPv4 only — resolve_host_ipv4)
+  #     and the RESOLVED ip:port is what lands in intranet-endpoints.txt
+  #     (iptables never resolves hostnames itself).
+  #   - pinned: when the host is a hostname, `hostname=<ip>` is written to
+  #     model-endpoint.txt — build_run_flags turns it into --add-host entries
+  #     (the container's /etc/hosts, checked before any DNS), and the
+  #     entrypoint adds the hostname to no_proxy/NO_PROXY. The agent resolves
+  #     the hostname WITHOUT container DNS (the agent-dns gate stays intact).
   #   - injected per engine: pi models.json (with /v1), codex config.toml
   #     (with /v1), claude base-url artifact (bare origin — /v1 stripped)
   # ---------------------------------------------------------------------------
   local base_url
   base_url="$(jsonc_base_url)" || exit 1
-  if [[ ! "${base_url}" =~ ^https?://[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}:[1-9][0-9]*(/.*)?$ ]]; then
-    echo "ERROR: providers.ollama.settings.baseURL '${base_url}' in config/opencode.jsonc is not a valid 'http(s)://ipv4:port' URL." >&2
-    exit 1
-  fi
+  # Shape: http(s):// <ipv4 | hostname> :port [/path] — a hostname host is
+  # resolved HOST-SIDE below (IPv4 only) and pinned into the container via
+  # --add-host (model-endpoint.txt); the agent never needs container DNS for
+  # it (the agent-dns gate stays intact). Validated step-wise (no big regex):
+  # scheme, host (IPv4 literal with octet ranges, or hostname labels), port.
+  case "${base_url}" in
+    http://*|https://*) : ;;
+    *)
+      echo "ERROR: providers.ollama.settings.baseURL '${base_url}' in config/opencode.jsonc must be a 'http(s)://...' URL." >&2
+      exit 1
+      ;;
+  esac
   local base_url_ep="${base_url#*://}"
   base_url_ep="${base_url_ep%%/*}"
-  # Auto-allow the model endpoint through the firewall. The user no longer
-  # maintains a duplicate intranet-endpoints: entry for it.
-  if ! grep -qxF -- "${base_url_ep}" "${intranet_endpoints}"; then
-    echo "${base_url_ep}" >> "${intranet_endpoints}"
+  # authority = host[:port] — split the port at the LAST colon (no IPv6: the
+  # sandbox networks are v4-only, so no colons can appear in the host).
+  local ep_host="${base_url_ep}" ep_port=""
+  if [[ "${base_url_ep}" == *:* ]]; then
+    ep_host="${base_url_ep%:*}"
+    ep_port="${base_url_ep##*:}"
   fi
-  echo ">> model endpoint: ${base_url} (config/opencode.jsonc; auto-allowed ${base_url_ep})"
+  if [[ -z "${ep_port}" ]]; then
+    echo "ERROR: providers.ollama.settings.baseURL '${base_url}' in config/opencode.jsonc is missing the port (e.g. 'http://host:11434/v1')." >&2
+    exit 1
+  fi
+  if [[ ! "${ep_port}" =~ ^[1-9][0-9]*$ ]] || (( ${#ep_port} > 5 )) || (( ep_port > 65535 )); then
+    echo "ERROR: providers.ollama.settings.baseURL '${base_url}' in config/opencode.jsonc has an invalid port '${ep_port}' (must be 1-65535)." >&2
+    exit 1
+  fi
+  local ep_ipv4=false
+  if [[ "${ep_host}" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]]; then
+    # IPv4 literal — enforce octet ranges (iptables would reject 999.x.x.x at
+    # container start; fail the derivation with a clear message instead).
+    ep_ipv4=true
+    local o1 o2 o3 o4 o
+    IFS='.' read -r o1 o2 o3 o4 <<< "${ep_host}"
+    for o in "${o1}" "${o2}" "${o3}" "${o4}"; do
+      if (( o > 255 )); then
+        echo "ERROR: providers.ollama.settings.baseURL '${base_url}' in config/opencode.jsonc has an invalid octet '${o}' (must be 0-255)." >&2
+        exit 1
+      fi
+    done
+  elif [[ ! "${ep_host}" =~ ^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*$ ]]; then
+    echo "ERROR: providers.ollama.settings.baseURL '${base_url}' in config/opencode.jsonc has an invalid host '${ep_host}' (expected an IPv4 literal or a hostname)." >&2
+    exit 1
+  fi
+  # Resolve a HOSTNAME host to its IPv4 address (host resolver — resolve_host_ipv4);
+  # the firewall entry must carry a concrete IP (iptables never resolves
+  # hostnames). The mapping is pinned into the container via --add-host
+  # (model-endpoint.txt → the container's /etc/hosts), so every resolver
+  # (glibc/musl/Node/Rust) finds the hostname without any DNS.
+  local base_url_ep_resolved
+  if [[ "${ep_ipv4}" == true ]]; then
+    base_url_ep_resolved="${ep_host}:${ep_port}"
+    # Always commit an (empty) model-endpoint.txt so a stale hostname pin from
+    # an earlier config is overwritten (the commit renames staged files over
+    # the committed ones). The model endpoint is NOT appended to
+    # endpoint-pins.txt here — it is the ONLY hostname pin source for the
+    # model endpoint (the intranet-endpoints loop above rewrote that artifact
+    # from the yaml entries only).
+    : > "${model_endpoint_file}"
+    chmod u=rw,go=r "${model_endpoint_file}"
+  else
+    local ep_ip
+    ep_ip="$(resolve_host_ipv4 "${ep_host}")" || exit 1
+    echo ">> model endpoint host '${ep_host}' resolved host-side to ${ep_ip} (IPv4; pinned via --add-host)"
+    printf '%s=%s\n' "${ep_host}" "${ep_ip}" > "${model_endpoint_file}"
+    chmod u=rw,go=r "${model_endpoint_file}"
+    # Also pin it into the generalized endpoint-pins.txt (the --add-host +
+    # no_proxy source of truth) when absent (the yaml entry may already carry
+    # the same hostname).
+    if ! grep -qxF -- "${ep_host}=${ep_ip}" "${endpoint_pins_file}"; then
+      printf '%s=%s\n' "${ep_host}" "${ep_ip}" >> "${endpoint_pins_file}"
+    fi
+    base_url_ep_resolved="${ep_ip}:${ep_port}"
+  fi
+  # Auto-allow the model endpoint through the firewall (the resolved IP form
+  # when the host was a hostname). The user no longer maintains a duplicate
+  # intranet-endpoints: entry for it.
+  if ! grep -qxF -- "${base_url_ep_resolved}" "${intranet_endpoints}"; then
+    echo "${base_url_ep_resolved}" >> "${intranet_endpoints}"
+  fi
+  echo ">> model endpoint: ${base_url} (config/opencode.jsonc; auto-allowed ${base_url_ep_resolved})"
 
   # --- Engine-specific: pi models.json (derived at door time) ---------------
   if [[ "${cfg_dockerfile}" == "pi-mini" || "${cfg_dockerfile}" == "pi-full" ]]; then
@@ -1101,13 +1324,16 @@ derive_door_config() {
     build_pi_models_json "${pi_models_json}" "${base_url}"
   fi
 
-  # --- Engine-specific: codex config.toml (derived at door time) -------------
+  # --- Engine-specific: codex config.toml + models.json (door time) ---------
   if [[ "${cfg_dockerfile}" == "codex-mini" || "${cfg_dockerfile}" == "codex-full" ]]; then
     printf '%s\n' "${base_url}" > "${codex_base_url_file}"
     chmod u=rw,go= "${codex_base_url_file}"
     # Same host-side transform as the rebuild (single source): catalog ->
-    # codex config.toml (model_provider + [model_providers.ollama] with
-    # base_url + wire_api="responses").
+    # codex config.toml (model_provider + [model_providers.ollama-local] with
+    # base_url + wire_api="responses" + model_catalog_json) AND the sibling
+    # codex-models.json (the derived catalog file referenced by
+    # model_catalog_json — replaces codex's bundled catalog, so the /model
+    # picker lists exactly the jsonc models).
     build_codex_config_toml "${codex_config_toml}" "${base_url}"
   fi
 
@@ -1188,34 +1414,6 @@ fi
 # Network configuration
 LOCALHOST=127.0.0.1
 
-open_url() {
-  local url="${1:?URL is required}"
-  local opener
-  local -a openers
-
-  case "$(uname -s)" in
-    Darwin)
-      openers=(open)
-      ;;
-    Linux)
-      openers=(xdg-open open)
-      ;;
-    *)
-      openers=(open xdg-open)
-      ;;
-  esac
-
-  for opener in "${openers[@]}"; do
-    if command -v "${opener}" >/dev/null 2>&1; then
-      "${opener}" "${url}"
-      return 0
-    fi
-  done
-
-  echo "Could not find a supported browser opener. Install xdg-open or open the URL manually: ${url}" >&2
-  return 1
-}
-
 # Resolve the --add-host flag for docker.host. Echoes the flag (or nothing),
 # and warns on stderr if the host IP could not be determined.
 # Shared by ocs-start-container, ocs-interactive, ocs-run.
@@ -1257,6 +1455,38 @@ resolve_add_host_flag() {
     echo "         docker.host will not be resolvable inside the container." >&2
   fi
   return 0
+}
+
+# Resolve a hostname to its first IPv4 address using the HOST resolver
+# (gethostbyname — IPv4 only, by design). Echoes the dotted-quad IP; fails
+# with a clear message when unresolvable. Used for hostname-based model
+# endpoints (config/opencode.jsonc providers.ollama.settings.baseURL): the
+# container's agent DNS is gated (agent-dns: deny — no DNS-exfil/C2 channel),
+# so a hostname endpoint is resolved HOST-SIDE at derivation time and pinned
+# into the container via --add-host (derive writes model-endpoint.txt;
+# build_run_flags turns it into --add-host entries → the container's
+# /etc/hosts, which every resolver — glibc, musl, Node, Rust — checks
+# before any DNS). The firewall allowlist then gets the concrete resolved
+# ip:port (iptables never resolves hostnames itself).
+resolve_host_ipv4() {
+  local host="${1:?resolve_host_ipv4: hostname required}"
+  python3 - "${host}" <<'PY'
+import socket
+import sys
+
+host = sys.argv[1]
+try:
+    ip = socket.gethostbyname(host)
+except Exception as exc:  # noqa: BLE001 — any resolver failure is a hard error here
+    sys.stderr.write(
+        "ERROR: hostname '%s' is not resolvable to an IPv4 address on the host (%s).\n"
+        "       Use an IPv4 literal in providers.ollama.settings.baseURL, or fix\n"
+        "       host-side name resolution (the container resolves only via the\n"
+        "       host-pinned /etc/hosts entry — agent DNS stays gated).\n" % (host, exc)
+    )
+    sys.exit(1)
+sys.stdout.write(ip + "\n")
+PY
 }
 
 # Validate a sandbox network CIDR: octets 0-255, prefix 8..24, and the WHOLE
@@ -1852,10 +2082,17 @@ build_run_flags() {
   # container follow the live config WITHOUT an `ocs rebuild`:
   #   - /etc/squid/squid.conf + squid-whitelist.txt  (squid + allow-list)
   #   - /etc/host-ports.txt, /etc/intranet-endpoints.txt  (firewall)
+  #   - /etc/model-endpoint.txt  (hostname model-endpoint pins — --add-host is
+  #     assembled from it below; the entrypoint adds the hostnames to no_proxy)
   #   - /etc/agent-dns, /etc/landlock, /etc/egress-audit  (hardening knobs)
   #   - /opt/ocs/pi-agent/models.json  (pi catalog; derived from the model
   #     catalog — an opencode project's build dir carries the inert stub, which
   #     is why the bind is engine-gated: opencode never reads that path)
+  #   - /opt/ocs/codex/config.toml + /opt/ocs/codex/models.json  (codex provider
+  #     config + model catalog — the IMAGE-BAKE paths; the entrypoint seeds them
+  #     into the writable $CODEX_HOME tmpfs, which keeps codex's memory/trust
+  #     write-back working; same engine-gating as pi)
+  #   - /etc/claude-base-url + /etc/claude-model  (claude env-only artifacts)
   # Tamper-proof: the host sources sit in ${OPENCODE_SANDBOX_DIR} (0700, and
   # masked in-container for the self-hosted repo), the container mounts them
   # :ro over a --read-only rootfs, so the agent can neither modify the live
@@ -1872,6 +2109,9 @@ build_run_flags() {
       "squid-whitelist.txt:/etc/squid/squid-whitelist.txt"
       "host-ports.txt:/etc/host-ports.txt"
       "intranet-endpoints.txt:/etc/intranet-endpoints.txt"
+      "model-endpoint.txt:/etc/model-endpoint.txt"
+      "endpoint-pins.txt:/etc/endpoint-pins.txt"
+      "ocs-env.txt:/etc/ocs-env.txt"
       "agent-dns:/etc/agent-dns"
       "landlock:/etc/landlock"
       "egress-audit:/etc/egress-audit"
@@ -1890,12 +2130,22 @@ build_run_flags() {
       RUN_FLAGS+=(-v "${_bd}/pi-models.json:/opt/ocs/pi-agent/models.json:ro")
       _live_count=$(( _live_count + 1 ))
     fi
-    # codex config.toml — engine-gated (only the codex tails bake
-    # /opt/ocs/codex/config.toml). Bound over the dev-user CODEX_HOME path the
-    # entrypoint seeds (see docker/entrypoint.sh), so a catalog/base-url edit
-    # reaches codex on the next door run without `ocs rebuild`.
+    # codex config.toml + models.json — engine-gated (only the codex tails
+    # bake /opt/ocs/codex/). Bound ro over the IMAGE-BAKE paths; the entrypoint
+    # SEEDS them into the writable $CODEX_HOME tmpfs (see docker/entrypoint.sh),
+    # so a catalog/base-url edit reaches codex on the next door run without
+    # `ocs rebuild`. The config is deliberately NOT bound directly at
+    # $CODEX_HOME/config.toml: codex's config service persists memory settings
+    # (use_memories/generate_memories) + trust settings to config.toml, and a
+    # ro-bind there makes those writes fail ("failed to store memory settings",
+    # EROFS). Seeding a dev-owned copy into the tmpfs keeps them writable while
+    # the host derived artifacts stay intact.
     if [[ "$(project_engine)" == "codex" && -f "${_bd}/codex-config.toml" ]]; then
-      RUN_FLAGS+=(-v "${_bd}/codex-config.toml:/home/dev/.codex/config.toml:ro")
+      RUN_FLAGS+=(-v "${_bd}/codex-config.toml:/opt/ocs/codex/config.toml:ro")
+      _live_count=$(( _live_count + 1 ))
+    fi
+    if [[ "$(project_engine)" == "codex" && -f "${_bd}/codex-models.json" ]]; then
+      RUN_FLAGS+=(-v "${_bd}/codex-models.json:/opt/ocs/codex/models.json:ro")
       _live_count=$(( _live_count + 1 ))
     fi
     # claude base url — engine-gated (only the claude engine). Bound ro into
@@ -1924,6 +2174,21 @@ build_run_flags() {
   local add_host
   add_host="$(resolve_add_host_flag)"
   [[ -n "${add_host}" ]] && RUN_FLAGS+=("${add_host}")
+  # Hostname endpoint pins (endpoint-pins.txt: `hostname=ipv4`, one per line —
+  # the intranet-endpoints hostnames + the model endpoint, both resolved
+  # HOST-SIDE at derivation) — pinned via --add-host into the container's
+  # /etc/hosts (every resolver checks it BEFORE any DNS, so the agent-dns gate
+  # stays intact). The entrypoint reads the same artifact and adds the
+  # hostnames to no_proxy/NO_PROXY when squid runs. model-endpoint.txt stays
+  # for the entrypoint's per-hostname bookkeeping (kept identical content).
+  if [[ -f "${OPENCODE_SANDBOX_DIR}/endpoint-pins.txt" ]]; then
+    local _epin_host _epin_ip
+    while IFS='=' read -r _epin_host _epin_ip || [[ -n "${_epin_host:-}" ]]; do
+      [[ -z "${_epin_host:-}" || -z "${_epin_ip:-}" ]] && continue
+      RUN_FLAGS+=("--add-host=${_epin_host}:${_epin_ip}")
+      RUN_LOG+=("    add-host: ${_epin_host} -> ${_epin_ip} (endpoint hostname pin)")
+    done < "${OPENCODE_SANDBOX_DIR}/endpoint-pins.txt"
+  fi
 
   local net_name
   net_name="$(ensure_sandbox_network)"

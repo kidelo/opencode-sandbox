@@ -8,8 +8,8 @@
 # data/office/PDF/OCR/sci stack — config/opencode-base.Dockerfile, NO engine CLI), so
 # this file does NOT re-run any of that — it only adds the pi-specific bake:
 # the prebuilt Node.js toolchain + the pi-agent managed tree + extensions.
-# (models.json is per-project, baked by the pi-full tail from the
-# PI_BASE_URL build arg — the URL derived from config/opencode.jsonc's
+# (models.json is per-project, derived host-side and staged by the pi-full
+# tail — the baseUrl comes from config/opencode.jsonc's
 # providers.ollama.settings.baseURL since v0.27.)
 #
 # DELIBERATELY carries NO opencode CLI: ocs-full is engine-neutral, so the
@@ -53,8 +53,8 @@ RUN set -e ; \
 # Same managed recipe as pi-minimal.Dockerfile: the pi CLI (installed to the
 # explicit global prefix via `--prefix`) + the extra plugin (pi-subagents).
 # models.json (which points the ollama provider at the project's intranet
-# endpoint) is baked by the pi-full tail from the PI_BASE_URL build arg, so
-# the base stays host-shared.
+# endpoint) is derived host-side at `ocs rebuild` and staged as
+# pi-models.json for the pi-full tail, so the base stays host-shared.
 ARG PI_CODING_AGENT_DIR="/opt/ocs/pi-agent"
 RUN set -e ; \
     mkdir -p "${PI_CODING_AGENT_DIR}" \

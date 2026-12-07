@@ -12,24 +12,83 @@ Last published GitHub releases: `RELEASE_V0.28-KIDELO` (2026-12-06),
 `RELEASE_V0.25-KIDELO` (2026-12-06),
 `RELEASE_V0.24-KIDELO` (2026-12-06),
 `RELEASE_V0.23-KIDELO` (2026-12-06),
-`RELEASE_V0.22-KIDELO` (2026-12-05),
-`RELEASE_V0.21-KIDELO` (2026-12-05),
-`RELEASE_V0.20-KIDELO` (2026-12-05),
-`RELEASE_V0.19-KIDELO` (2026-12-04),
 `RELEASE_V0.18-KIDELO` (2026-12-04),
 `RELEASE_V0.17-KIDELO` (2026-11-30),
 `RELEASE_V0.16-KIDELO` (2026-11-30),
 `RELEASE_V0.15-KIDELO` (2026-11-23),
 `RELEASE_V0.14-KIDELO` (2026-11-23),
-`RELEASE_V0.13-KIDELO` (2026-11-22),
 `RELEASE_V0.11-KIDELO` (2026-11-21),
-`RELEASE_V0.10-KIDELO` (2026-11-04),
 `RELEASE_V0.9-KIDELO` (2026-11-04),
 `RELEASE_V0.8.2-KIDELO`, `RELEASE_V0.8.1-KIDELO`, `RELEASE_V0.8-KIDELO`,
 `RELEASE_V0.7.2-KIDELO` and `RELEASE_V0.7-KIDELO`
 (the latter five all 2026-11-03); v0.7.1 ships in the v0.7.2 push.
-Releases v0.2–v0.6 below are local milestones shipped in the repo without
-GitHub release tags.
+Releases v0.2–v0.6 and v0.12–v0.13 below are local milestones shipped in the
+repo without GitHub release tags. v0.19–v0.22 and v0.10 carry local git tags
+but have no published GitHub release.
+
+---
+
+## v0.30 — intranet-endpoints hostnames + config as env vars
+
+**Highlights**
+
+- **`intranet-endpoints` accepts hostnames.** Entries are now `<ipv4|hostname>:port` (e.g. `10.0.0.5:3306` or `myserver.bylocal.local:3306`). A hostname is resolved **HOST-SIDE** at derivation time (IPv4 A records only — `resolve_host_ipv4()` in `bin/shared`; unresolvable → a clear error, no half-committed artifacts) and pinned into the container via `--add-host` (the new `endpoint-pins.txt` artifact → the container's `/etc/hosts`, checked by every resolver BEFORE any DNS) — the `agent-dns: deny` gate stays intact for hostname endpoints. The firewall allowlist carries the RESOLVED `ipv4:port` (iptables never resolves hostnames). The entrypoint reads `endpoint-pins.txt` and adds the hostnames to `no_proxy`/`NO_PROXY` when squid runs. An IPv4-literal entry commits no pin (stale-pin hygiene).
+- **Config as container env vars (`OCS_*` prefix).** The project's scalar knobs (sandbox-id, sandbox-name, agent-dns, opencode-port, the policy/policy-hardening knobs) are now exported as `OCS_<KEY>=<value>` env vars inside the container. The new `ocs-env.txt` artifact is baked into every image profile (`COPY ocs-env.txt /etc/ocs-env.txt`) and re-derived live at every door (`derive_door_config()` in `bin/shared`, ro-bound over the bake); the entrypoint exports every `OCS_*` line before the `gosu dev` drop. New test case 32 asserts the bake + export.
+- **Generalized endpoint pins.** The `endpoint-pins.txt` artifact unifies the hostname pins for BOTH the `intranet-endpoints` hostnames AND the model endpoint (when the `providers.ollama.settings.baseURL` host is a hostname). The `model-endpoint.txt` artifact stays for backwards compatibility but the `endpoint-pins.txt` is the canonical source for `--add-host` assembly + `no_proxy`.
+- **TEST_API bumped to 21** (the new `endpoint-pins.txt` + `ocs-env.txt` COPYs re-bake the `-test` image).
+
+**Upgrade steps**
+
+- `ocs rebuild` (the image bakes + the `TEST_API` 21 bump re-bake the `-test` image), then `ocs test`.
+- Hostname intranet endpoints work out of the box: set `intranet-endpoints:` entries to e.g. `myserver.bylocal.local:3306` — no `agent-dns: allow` needed.
+- The config env vars are visible as `OCS_*` env vars inside the container (e.g. `OCS_SANDBOX_ID`, `OCS_AGENT_DNS`, `OCS_OPENCODE_PORT`, `OCS_CPUS`, `OCS_MEMORY`, …).
+
+**Breaking changes**
+
+- None for IPv4-literal entries. A hostname entry that is unresolvable at derivation time now aborts with a clear error instead of silently failing at container start.
+
+**Verification**
+
+- `ocs test` case 32 asserts the `ocs-env.txt` bake + the `OCS_*` export into the dev env.
+- `ocs test` case 15 (intranet-endpoint) continues to pass (the firewall rules still work with resolved IPs).
+- Hostname entries resolve host-side and are pinned via `--add-host` (the container's `/etc/hosts` carries the mapping).
+
+**Release metadata**
+
+- Tag (unpublished): —
+- Date: 2026-12-07
+- Commit: —
+
+---
+
+## v0.29 — codex model catalog + memory-writeback fix + hostname model endpoints
+
+**Highlights**
+
+- **Codex `/model` picker now lists exactly the jsonc catalog models.** The derived codex `config.toml` carries `model_catalog_json = "/home/dev/.codex/models.json"` (verified against codex 0.174.0 `config/mod.rs` — it FULLY replaces the bundled catalog, so the picker shows only the jsonc models and no OpenAI built-ins), and the sibling `codex-models.json` (`build_codex_config_toml()` in `bin/shared`) emits one entry per `config/opencode.jsonc` catalog model with all 13 required `ModelInfo` fields (`experimental_supported_tools: []` — the empty list is required by serde — + the mandatory `base_instructions` + `context_window` 131072). Both artifacts are derived at rebuild + door time, baked at `/opt/ocs/codex/{config.toml,models.json}`, and re-bound read-only at door time.
+- **Memory-writeback fix:** codex's config service persists memory/trust settings into `config.toml` — the old ro-bind AT `$CODEX_HOME/config.toml` made those writes fail with "failed to store memory settings" (EROFS) in the codex TUI. The door ro-binds now target the IMAGE-BAKE paths (`/opt/ocs/codex/config.toml` + `/opt/ocs/codex/models.json`) and the entrypoint SEED-COPIES both into the fresh writable `$CODEX_HOME` tmpfs (as dev, via `gosu dev`) at start — memories stay enabled, the host artifacts stay tamper-proof.
+- **Hostname model endpoints:** `providers.ollama.settings.baseURL` accepts an **IPv4 literal OR a hostname** (`http(s)://<host>:<port>[/path]`, port required; validation rewritten step-wise — scheme → authority → port 1–65535 → IPv4 octets 0–255 or hostname labels — identically in `derive_door_config()` and the rebuild path). A hostname is resolved **HOST-SIDE** (IPv4 A records only — `resolve_host_ipv4()` in `bin/shared`; unresolvable → a clear error, no half-committed artifacts) and pinned into the container via `--add-host` (the new `model-endpoint.txt` artifact → the container's `/etc/hosts`, checked by every resolver BEFORE any DNS) — `agent-dns: deny` stays intact for hostname endpoints. The firewall allowlist carries the RESOLVED `ipv4:port` (iptables never resolves hostnames), and the entrypoint adds the hostname to `no_proxy`/`NO_PROXY` so model traffic bypasses squid. An IPv4-literal baseURL commits an EMPTY `model-endpoint.txt` (stale-pin hygiene). All nine `Dockerfile.*` profiles + `Dockerfile.test` COPY the artifact unconditionally; `TEST_API` bumped to `20`.
+
+**Upgrade steps**
+
+- `ocs rebuild` (the image bakes + the `TEST_API` 20 bump re-bake the `-test` image), then `ocs test`.
+- Hostname endpoints work out of the box: set `providers.ollama.settings.baseURL` in `config/opencode.jsonc` to e.g. `http://ollama.lan:11434/v1` — no `agent-dns: allow` needed.
+
+**Breaking changes**
+
+- None for IPv4-literal baseURLs. A hostname baseURL that is unresolvable at derivation time now aborts with a clear error instead of silently failing at container start.
+
+**Verification**
+
+- `codex debug models` (inside the container) lists exactly the jsonc catalog models (known upstream bug openai/codex #32349 caveat: the TUI `/model` picker may still show stale entries until the config is re-seeded — the debug listing is authoritative).
+- The codex TUI no longer prints "failed to store memory settings"; toggling memories persists into `$CODEX_HOME/config.toml`.
+- `ocs test` case 30 (codex branch) asserts the `model_catalog_json` pin + every catalog entry's required fields.
+
+**Release metadata**
+
+- Tag (unpublished): —
+- Date: 2026-12-07
+- Commit: —
 
 ---
 
@@ -261,7 +320,7 @@ None — all fixes are behavioural corrections within the v0.23 surface.
 
 - **Base:** `86e3142` (v0.21)
 - **Files changed:** 8 new Dockerfiles (`config/codex-minimal.Dockerfile`, `config/codex.Dockerfile`, `config/claude-minimal.Dockerfile`, `config/claude.Dockerfile`, `config/Dockerfile.codex-mini`, `config/Dockerfile.codex-full`, `config/Dockerfile.claude-mini`, `config/Dockerfile.claude-full`), `bin/shared` (`project_engine()` extended, `build_codex_config_toml*()`, `derive_door_config()` codex/claude artifacts, ro-bind gates in `build_run_flags`), `bin/ocs-run` (codex/claude `OPCODE_CMD` branches), `bin/ocs-rebuild-container` (engine staging/validation, `OCS_CODEX_BASE_DEPS`/`OCS_CLAUDE_BASE_DEPS`, profile dispatch, `--build-arg CODEX_BASE_URL`), `bin/ocs-test` (`TEST_API=18`, engine base dispatch), `bin/ocs-interactive` (engine/TUI dispatch), `bin/ocs-init` (engine key injection + firewall allow), `config/Dockerfile.test` (unconditional codex/claude COPYs + chowns), `docker/entrypoint.sh` (codex `$CODEX_HOME` seeding + claude env/PATH block), `bin/ocs-start-container`/`bin/ocs-web`/`bin/ocs-web-auth`/`bin/ocs-terminal` + the plan door (codex/claude guards), `config/opencode-sandbox-config.yaml` (`codex-base-url:`/`claude-base-url:` keys), `test/cases/08-agent-redteam.sh` + `test/cases/30-model-pin.sh` (codex/claude branches), `README.md`, `AGENTS.md`, `config/ARCHITECTURE.md`, `RELEASE_NOTES.md` (this section + header + history table)
-- **Tag (published):** `RELEASE_V0.22-KIDELO` (2026-12-05)
+- **Tag (tagged, not yet published):** `RELEASE_V0.22-KIDELO` (2026-12-05)
 
 ---
 
@@ -296,7 +355,7 @@ None — all fixes are behavioural corrections within the v0.23 surface.
 
 - **Base:** `5f36201` (v0.20)
 - **Files changed:** `config/base.Dockerfile` (neutral `ocs-base`), `config/full.Dockerfile` (new `ocs-full`), `config/opencode-minimal.Dockerfile` + `config/opencode-full.Dockerfile` (new engine floors), `config/pi-minimal.Dockerfile` + `config/pi.Dockerfile` (renamed pi floors), `config/Dockerfile.{minimal,full,pi-mini,pi-full,test}` (profile tails `FROM` the new bases), `bin/ocs-rebuild-container` (`OCS_BASE_API=16`, `OCS_PI_BASE_DEPS` + `neutral-base-chain`, new label scheme, per-profile dispatch), `bin/ocs-test` (`TEST_API=16`, engine-base dispatch via `OCS_TEST_BASE_IMAGE`), `test/cases/08-agent-redteam.sh` + `test/cases/30-model-pin.sh` (comments), `README.md`, `AGENTS.md`, `RELEASE_NOTES.md` (this section + history table)
-- **Tag (published):** `RELEASE_V0.21-KIDELO` (2026-12-05)
+- **Tag (tagged, not yet published):** `RELEASE_V0.21-KIDELO` (2026-12-05)
 
 ---
 
@@ -331,7 +390,7 @@ None for existing configs. Behavioural change: config edits to `opencode-sandbox
 
 - **Base:** `c33d0cf` (v0.19)
 - **Files changed:** `bin/shared` (`derive_door_config` + `commit_door_staging` + the live ro-bind block in `build_run_flags` + the `USER_ID`/`GROUP_ID` fallback in `build_pi_models_json`), `bin/ocs-test` (`OCS_TEST_CONTAINER=1` harness gate), `bin/ocs-rebuild-container` (`OCS_PI_BASE_DEPS` + `fd-find` token), `config/base-pi-minimal.Dockerfile` (`fd-find` + `fd` symlink), `config/ARCHITECTURE.md` (pi catalog now door-time derived), `README.md`, `AGENTS.md`, `RELEASE_NOTES.md` (this section + header + history table)
-- **Tag (published):** `RELEASE_V0.20-KIDELO` (2026-12-05)
+- **Tag (tagged, not yet published):** `RELEASE_V0.20-KIDELO` (2026-12-05)
 
 ---
 
@@ -365,7 +424,7 @@ None for this repo's usage. The one user-visible change: pi projects lose the `p
 
 - **Base:** `7941147` (v0.18)
 - **Files changed:** `bin/ocs-rebuild-container` (`OCS_PI_BASE_DEPS` minus `pi-grounded-compaction@0.3.8`), `config/base-pi-minimal.Dockerfile` + `config/base-pi.Dockerfile` (install line + comment block removed), `AGENTS.md` (inline deps list + context-compaction bullet), `README.md` (seed-tree plugin list, context-compaction bullet, version markers), `RELEASE_NOTES.md` (this section + header + history tables)
-- **Tag (published):** `RELEASE_V0.19-KIDELO` (2026-12-04)
+- **Tag (tagged, not yet published):** `RELEASE_V0.19-KIDELO` (2026-12-04)
 
 ---
 
@@ -592,7 +651,7 @@ The model list is now a **single catalog** in the project's `config/opencode.jso
 
 - **Base:** `8861c0f` (v0.12)
 - **Commits in range (files):** `config/opencode.jsonc` (6-model unified catalog, single source), `bin/shared` (`build_pi_models_json()` + the python3 catalog transform + JSONC strip), `bin/ocs-rebuild-container` (derive + always-stage `pi-models.json`, opencode stub, `pi-base-url:` required for pi), `config/Dockerfile.pi-mini` + `config/Dockerfile.pi-full` + `config/Dockerfile.test` (`RUN cp` → `COPY pi-models.json`), `docker/entrypoint.sh` (refresh workspace `models.json` from the image bake on every door run), `bin/ocs-test` (`TEST_API` 13→14), `test/cases/30-model-pin.sh` (dual-engine catalog assertions + JSONC strip), `README.md` + `AGENTS.md` + `RELEASE_NOTES.md` (catalog sections)
-- **Tag (published):** `RELEASE_V0.13-KIDELO` (2026-11-22)
+- **Tag (planned):** `RELEASE_V0.13-KIDELO` — not yet tagged or published (local milestone)
 
 ---
 
@@ -719,7 +778,7 @@ Fixes the 14 confirmed defects (M-1…M-4, L-1…L-8) from the architecture revi
 
 - **Base:** `64bc0e8` (v0.9 + bookkeeping)
 - **Commits in range (files):** `ocs` (typo guard + distance helpers), `bin/ocs-rebuild-container` (staging commit, no-rotation password, `host-ports` validation, `OCS_BASE_API` 8→9), `bin/ocs-test` (trap cleanup, EP IP `<subnet>.254`, `TEST_API` 8→10, tier summary), `bin/shared` (start-time skip-and-log, network-attached guard), `bin/ocs-terminal` (secret hygiene), `bin/ocs-interactive` (detach-wait fail-fast, `TERM` sanitisation), `docker/landlock.py` (docs), `config/base.Dockerfile` + `config/base-full.Dockerfile` (pinning-rationale notes), `config/opencode.jsonc` + `config/opencode-sandbox-config.yaml` (CHANGE-ME), `test/cases/08-agent-redteam.sh` + `test/cases/09-agent-report-verdict.sh` (tier headers), `test/cases/15-intranet-endpoint.sh` (`.254` invariant guard), `README.md`, `HOWTO.md`, `AGENTS.md`, `RELEASE_NOTES.md`
-- **Tag (published):** `RELEASE_V0.10-KIDELO` (2026-11-04)
+- **Tag (tagged, not yet published):** `RELEASE_V0.10-KIDELO` (2026-11-04)
 
 ---
 
@@ -1585,25 +1644,27 @@ install — the container keeps being the only place OpenCode runs.
 
 | Release | Theme | Tag |
 |---|---|---|
+| **v0.30** | **intranet-endpoints hostnames + config as env vars** — `intranet-endpoints:` entries are now `<ipv4\|hostname>:port` (e.g. `myserver.bylocal.local:3306`): a hostname is resolved HOST-SIDE at derivation (IPv4 only, `resolve_host_ipv4()`) and pinned via `--add-host` (the new `endpoint-pins.txt` artifact → the container's `/etc/hosts`; `agent-dns: deny` stays intact; the firewall allowlist carries the RESOLVED `ipv4:port`; no squid); the entrypoint reads the pins into `no_proxy`/`NO_PROXY`; the config scalars are exported as `OCS_*` env vars (the new `ocs-env.txt` artifact baked into all nine profiles + `Dockerfile.test`, ro-bound live at door time, entrypoint export guard); new test case 32; `TEST_API` 20→21 | (unpublished) |
+| **v0.29** | **codex model catalog + memory-writeback fix + hostname model endpoints** — the derived codex `config.toml` carries `model_catalog_json` (fully replaces the bundled catalog — the `/model` picker lists exactly the jsonc models, no OpenAI built-ins) with the sibling `codex-models.json` (one entry per catalog model, all 13 required `ModelInfo` fields + mandatory `base_instructions`); the door ro-binds target the IMAGE-BAKE paths and the entrypoint seeds both into the writable `$CODEX_HOME` (fixes "failed to store memory settings" — memories stay enabled); `providers.ollama.settings.baseURL` accepts hostnames — resolved HOST-SIDE (IPv4 only, `resolve_host_ipv4()`) and pinned via `--add-host` (`model-endpoint.txt` → the container's `/etc/hosts`; `agent-dns: deny` stays intact); the firewall allowlist carries the resolved `ipv4:port`; the entrypoint adds the hostname to `no_proxy`; step-wise URL validation (scheme/authority/port/octet/hostname-label) in both derivation paths; `TEST_API` 19→20 | (unpublished) |
 | **v0.28** | **base-image rename `ocs-opencode-base` → `ocs-full`** — the neutral full base said "opencode" but carries NO engine CLI by construction (a claude-full rebuild printing it read like a bug); renamed across all ten base Dockerfiles + `ensure_base_image` dispatch + docs; `OCS_BASE_API` 17→18 so a pre-v0.23 cached `ocs-full` on a host is re-baked; the rebuild policy summary prints the jsonc model pin instead of the stale `model=shared` literal (the removed `OPENCODE_MODEL` wording) | `RELEASE_V0.28-KIDELO` (published) |
 | **v0.27** | **jsonc = single source for the model endpoint** — `config/opencode.jsonc` (`providers.ollama.settings.baseURL` + catalog + `model` pin) drives all four engines; the `pi-base-url:`/`codex-base-url:`/`claude-base-url:` yaml keys are removed completely (no legacy aliases); endpoint host:port auto-allowed through the firewall (appended to derived `intranet-endpoints.txt`); `OPENCODE_MODEL` constant removed — `ocs run`/`tui` fallback is the jsonc `model` pin (`jsonc_model()`); `ocs init` keeps only the endpoint-allowlist convenience; docs synced | `RELEASE_V0.27-KIDELO` (published) |
 | **v0.26** | **removed the opencode-only web doors** — `ocs web` / `ocs web-auth` / `ocs terminal` gone (they only ever served opencode projects and the browser-UI workflow never fit the one-shot door model; pi/codex/claude already hard-refused them): dispatcher arms + help, the three `bin/ocs-*` implementations, `ocs-interactive`'s TTY hint, entrypoint comment; README/AGENTS synced; `ocs start` stays as the web container door | `RELEASE_V0.26-KIDELO` (published) |
 | **v0.25** | **v0.24 review follow-ups** — case 30's inline JSONC scanner got the column-0 comment guard (the v0.24 fix covered only the three `bin/shared` copies; a catalog with a column-0 `//` comment made case 30 fail with a false "catalog is empty"); README.md's three stale claude-pin descriptions synced to the v0.23 behavior (the `claude-model` artifact — the `model:` key normalized to a bare ollama id, else the first catalog id; `OPENCODE_MODEL` is the `ocs run` fallback only) | `RELEASE_V0.25-KIDELO` (published) |
 | **v0.24** | **code-review fixes for v0.23** — case 31's "model served" check was a substring grep that ollama's error body (which echoes the requested model id) satisfied → false PASS; now a structural `jq` check (`.error == null and .choices[0].message != null`, reasoning-model safe); `canonicalize_ollama_id()` stripped at the first `/` and mangled slash-containing ids (`hf.co/…` → `bartowski/…`) → strips only a leading `ollama/`; `ocs run` codex/claude `--model` pin normalized through it (door flag and `claude-model` artifact can no longer disagree); the JSONC comment scanner's column-0 `//` edge (`comment_at = -1` → invalid JSON) guarded in all three copies; AGENTS.md claude fallback descriptions synced | `RELEASE_V0.24-KIDELO` (published) |
 | **v0.23** | **three bugfixes + the model swap + case 31** — (a) profiles now carry the engine prefix (`minimal`→`opencode-minimal`, `full`→`opencode-full`, legacy aliases kept; `ocs-full`→`ocs-opencode-base`); (b) codex TUI/run `--no-daemon` fix (the app-server daemon state hit the bounded tmpfs → "No space left on device (os error 28)"); (c) claude→ollama fix — the `claude-model` artifact + `ANTHROPIC_DEFAULT_OPUS/SONNET/HAIKU_MODEL` aliases + `CLAUDE_CODE_MAX_CONTEXT_TOKENS=64000` (claude actually talks ollama now); the default model swapped to `hf.co/bartowski/Qwen4-35B-A3B-GGUF:Qwen4-35B-A3B-IQ3_XXS.gguf` (resolved at door time from the project catalog, no static model in the images); opencode `-m` provider-qualified (`ollama/` prefix); new case 31 (ollama connection + catalog model served via `/v1/chat/completions`) + the pi test-image staging fix (the `codex-config.toml`/`claude-base-url`/`claude-model` stubs are now staged for **every** project, profile-name-guarded); `TEST_API` 18→19 | `RELEASE_V0.23-KIDELO` (published) |
-| **v0.22** | **two more engines: Codex + Claude Code** — `dockerfile: codex-mini`/`codex-full` (Node 24.22.3 + `@openai/codex@0.174.0`, door-time-derived `config.toml` with the `ollama-local` provider, `wire_api = "responses"`; `TMPDIR` outside `/tmp`) and `dockerfile: claude-mini`/`claude-full` (Node 24.22.3 + `@anthropic-ai/claude-code@2.1.337` via the manual-install recipe; env-var driven — `ANTHROPIC_BASE_URL` = the bare origin, **no `/v1`**); new `codex-base-url:`/`claude-base-url:` keys; 4 new base images + 4 new profile tails; cases 08/30 cover both engines; `OCS_BASE_API` 16→17, `TEST_API` 17→18; `ocs web`/`start`/`terminal`/`plan` guards for codex/claude | `RELEASE_V0.22-KIDELO` (published) |
-| **v0.21** | **six-image base chain: neutral shared bases + per-engine layers** — `ocs-base` / `ocs-full` are engine-neutral (no engine CLI); `ocs-opencode-minimal`/`ocs-opencode-full` and `ocs-pi-minimal`/`ocs-pi-full` are the engine floors; pi and opencode share the expensive layers; `ocs-pi-full` no longer inherits the opencode CLI; LSP plugin bake only in `ocs-opencode-full`; `OCS_BASE_API`/`TEST_API` 15→16 + new label scheme (all bases re-bake once) | `RELEASE_V0.21-KIDELO` (published) |
-| **v0.20** | **config is the source of truth at door time** — `derive_door_config()` re-derives + validates every `opencode-sandbox-config.yaml` parameter on every door and `build_run_flags` binds the fresh artifacts read-only over the image bakes (whitelist/firewall/hardening knobs + pi `models.json`) — a config edit now takes effect on the next door run without `ocs rebuild`; tamper-proof (ro binds over `--read-only` rootfs, 0700 build dir, harness gate `OCS_TEST_CONTAINER=1`); + **`fd-find` baked into `ocs-base-pi-minimal`** (+ the `fd`→`fdfind` symlink, mirroring `ocs-base-full`) — silences pi's `Warning: fd not found. Offline mode enabled, skipping download.` on every door run (pi's tool manager checks `fd`/`rg` on PATH at startup and can never download them offline; `ripgrep` was already baked) + versionless `fd-find` token in `OCS_PI_BASE_DEPS` (pi bases re-bake once) | `RELEASE_V0.20-KIDELO` (published) |
-| **v0.19** | **`pi-grounded-compaction` removed from both pi bases** — under pi 1.8.0 the extension fails to load (`Cannot find module '@earendil-works/pi-ai/utils/estimate'`, its `pi-ai` peer dep is not resolvable from the extensions' npm scope) and the one-shot door exits 1; the pi bases bake 8 extensions again; `OCS_PI_BASE_DEPS` minus the token (pi bases re-bake once) | `RELEASE_V0.19-KIDELO` (published) |
+| **v0.22** | **two more engines: Codex + Claude Code** — `dockerfile: codex-mini`/`codex-full` (Node 24.22.3 + `@openai/codex@0.174.0`, door-time-derived `config.toml` with the `ollama-local` provider, `wire_api = "responses"`; `TMPDIR` outside `/tmp`) and `dockerfile: claude-mini`/`claude-full` (Node 24.22.3 + `@anthropic-ai/claude-code@2.1.337` via the manual-install recipe; env-var driven — `ANTHROPIC_BASE_URL` = the bare origin, **no `/v1`**); new `codex-base-url:`/`claude-base-url:` keys; 4 new base images + 4 new profile tails; cases 08/30 cover both engines; `OCS_BASE_API` 16→17, `TEST_API` 17→18; `ocs web`/`start`/`terminal`/`plan` guards for codex/claude | `RELEASE_V0.22-KIDELO` (tagged, not yet published) |
+| **v0.21** | **six-image base chain: neutral shared bases + per-engine layers** — `ocs-base` / `ocs-full` are engine-neutral (no engine CLI); `ocs-opencode-minimal`/`ocs-opencode-full` and `ocs-pi-minimal`/`ocs-pi-full` are the engine floors; pi and opencode share the expensive layers; `ocs-pi-full` no longer inherits the opencode CLI; LSP plugin bake only in `ocs-opencode-full`; `OCS_BASE_API`/`TEST_API` 15→16 + new label scheme (all bases re-bake once) | `RELEASE_V0.21-KIDELO` (tagged, not yet published) |
+| **v0.20** | **config is the source of truth at door time** — `derive_door_config()` re-derives + validates every `opencode-sandbox-config.yaml` parameter on every door and `build_run_flags` binds the fresh artifacts read-only over the image bakes (whitelist/firewall/hardening knobs + pi `models.json`) — a config edit now takes effect on the next door run without `ocs rebuild`; tamper-proof (ro binds over `--read-only` rootfs, 0700 build dir, harness gate `OCS_TEST_CONTAINER=1`); + **`fd-find` baked into `ocs-base-pi-minimal`** (+ the `fd`→`fdfind` symlink, mirroring `ocs-base-full`) — silences pi's `Warning: fd not found. Offline mode enabled, skipping download.` on every door run (pi's tool manager checks `fd`/`rg` on PATH at startup and can never download them offline; `ripgrep` was already baked) + versionless `fd-find` token in `OCS_PI_BASE_DEPS` (pi bases re-bake once) | `RELEASE_V0.20-KIDELO` (tagged, not yet published) |
+| **v0.19** | **`pi-grounded-compaction` removed from both pi bases** — under pi 1.8.0 the extension fails to load (`Cannot find module '@earendil-works/pi-ai/utils/estimate'`, its `pi-ai` peer dep is not resolvable from the extensions' npm scope) and the one-shot door exits 1; the pi bases bake 8 extensions again; `OCS_PI_BASE_DEPS` minus the token (pi bases re-bake once) | `RELEASE_V0.19-KIDELO` (tagged, not yet published) |
 | **v0.18** | **OpenCode CLI 2.3.2 → 2.4.4** + **pi stack 1.4.0 → 1.8.0** (`pi-subagents` 0.90.0, `pi-lens` 4.5.3, `context-mode` 2.2.7 **now pinned**, `pi-better-edit` 2.22.0, `rpiv-todo`/`rpiv-ask-user-question` 2.16.0, `pi-goal-x` 0.35.6) + **`@hicaru/pi-rlm` → `pi-grounded-compaction` 0.3.8** (context compaction, not the diff-recursion RLM) + `OCS_BASE_API` 14→15 + `TEST_API` 14→15 + `OCS_PI_BASE_DEPS` full-stack bump + `lifelines` label-marker → `pi-subagents-run-split` | `RELEASE_V0.18-KIDELO` (published; the `pi-grounded-compaction` bake failed to load under pi 1.8.0 — removed in v0.19) |
 | **v0.17** | fix `full` image `lifelines` package name (`python-livelines` → `lifelines`) + `OCS_BASE_API` 13→14 staleness guard | `RELEASE_V0.17-KIDELO` (published) |
 | **v0.16** | swuid/setuid & env-var fix (#9b) + split chained pi-subagents `RUN` | `RELEASE_V0.16-KIDELO` (released-with-defect — `lifelines` name + `OCS_BASE_API` fixed in v0.17) |
 | **v0.15** | **four more pi extensions baked into both pi bases** — `@dietrichgebert/ponytail` 5.3.3 (lazy-senior-dev code reviewer), `@juicesharp/rpiv-todo` 2.15.0 (live todo overlay), `@juicesharp/rpiv-ask-user-question` 2.15.0 (typed questionnaire with fixed options), `pi-goal-x` 0.34.1 (conversational goal planner); each a pi extension with no external runtime deps so it works fully offline; `OCS_PI_BASE_DEPS` bumped (cache invalidation) | `RELEASE_V0.15-KIDELO` (published) |
 | **v0.14** | **ripgrep on the independent `ocs-base-pi-minimal`** (parity with `pi-full`, which inherits it via `ocs-base-pi` → `ocs-base-full`) + the pi-base bump rule stated explicitly; `OCS_PI_BASE_DEPS` gains a versionless `ripgrep` token so a warm host re-bakes instead of reusing the stale image | `RELEASE_V0.14-KIDELO` (published) |
-| **v0.13** | **unified multi-model catalog** — `config/opencode.jsonc` `providers.ollama.models` is the single source for **both** engines (opencode reads it at runtime; pi derives `models.json` from it via `COPY`); **`pi-base-url:` now REQUIRED** for pi (host:port must be in `intranet-endpoints:`); `ocs init` derives `pi-base-url:` from the config's `baseURL` (no prompt); `config/ARCHITECTURE.md` documents the single source | `RELEASE_V0.13-KIDELO` (published) |
+| **v0.13** | **unified multi-model catalog** — `config/opencode.jsonc` `providers.ollama.models` is the single source for **both** engines (opencode reads it at runtime; pi derives `models.json` from it via `COPY`); **`pi-base-url:` now REQUIRED** for pi (host:port must be in `intranet-endpoints:`); `ocs init` derives `pi-base-url:` from the config's `baseURL` (no prompt); `config/ARCHITECTURE.md` documents the single source | `RELEASE_V0.13-KIDELO` (planned) |
 | **v0.12** | **second agent engine: the pi one-shot door** (`dockerfile: pi-mini`/`pi-full`, precompiled `ocs-base-pi-minimal`/`ocs-base-pi` bases, offline `models.json` pin, `pi-plugins:` key) + **built-in LSP** (`pi-lsp@0.1.8` + pyright in the pi bases; opencode-v2-lsp-support in `ocs-base-full`) + **default model `ornith-1.5:9b`** (context 131072) + dual-engine `ocs test` (`TEST_API` 12, `ocs-base-image` reuse label) | `RELEASE_V0.12-KIDELO` (planned) |
 | **v0.11** | **OpenCode CLI 2.2.5 → 2.3.2 pin** (latest stable, verified against the release binary) + installed CLI version stamped as the `ocs-base-opencode` image label + `"update": "disable"` in the default config + `OCS_BASE_API` 9→10 + `TEST_API` 10→11 (a base re-bake is invisible to `image_is_current`) | `RELEASE_V0.11-KIDELO` (published) |
-| **v0.10** | **review remediation (14 defects)** — rebuild atomicity (staging + atomic commit), password no-rotation, `host-ports` validation, `ocs test` trap cleanup + harness EP `<subnet>.254` + case 15 pins the invariant (`TEST_API` 8→10), `run`/`plan` typo guard, terminal secret hygiene, test tiers documented, CHANGE-ME markers, deferred-pinning rationale, landlock docs | `RELEASE_V0.10-KIDELO` (published) |
+| **v0.10** | **review remediation (14 defects)** — rebuild atomicity (staging + atomic commit), password no-rotation, `host-ports` validation, `ocs test` trap cleanup + harness EP `<subnet>.254` + case 15 pins the invariant (`TEST_API` 8→10), `run`/`plan` typo guard, terminal secret hygiene, test tiers documented, CHANGE-ME markers, deferred-pinning rationale, landlock docs | `RELEASE_V0.10-KIDELO` (tagged, not yet published) |
 | **v0.9** | **locales baked into the base images** (host-detected, `OCS_LOCALES`/`OCS_DEFAULT_LOCALE` build args, `ocs-base-locale` label, `OCS_BASE_API` 7→8) + **the model pin is now a tested contract** (case 30: catalog resolves to exactly the pinned model, context limit present) + 6 stale sandbox configs synced (local) | `RELEASE_V0.9-KIDELO` (published) |
 | **v0.8.2** | **detached TUI truecolour passthrough** — tmux needs BOTH the server's `terminal-features …:RGB` AND a client with real `TERM`; shared `attach_tui()` applies both halves at every attach site (the `--detach` initial attach was a bare attach → truecolour backgrounds quantised to black) | `RELEASE_V0.8.2-KIDELO` (published) |
 | **v0.8.1** | **detached TUI truecolour** — pane starts with TERM=xterm-256color + COLORTERM=truecolor (the TUI's renderer fell back to 16-colour under tmux's default TERM=screen) | `RELEASE_V0.8.1-KIDELO` (published) |

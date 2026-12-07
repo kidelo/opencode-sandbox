@@ -11,7 +11,7 @@ This guide walks through the full lifecycle: installing the tool, initialising o
 - A Docker-compatible runtime (Docker, Podman, or Colima). This project was tested on Linux with Docker.
 - A network that can reach `opencode.ai` at **image-build time** (the OpenCode installer) — this is a host-side build dependency, not a runtime sandbox rule.
 - A runtime network that can reach your **model endpoint** (e.g. an Ollama server) — this **is** listed in the sandbox config under `intranet-endpoints`, see `config/opencode-sandbox-config.yaml`.
-- Optionally the [opencode](https://opencode.ai/) CLI on your host, for the TUI / one-shot modes (`ocs tui`, `ocs run`). Not required for the web UI.
+- No host-side opencode CLI is needed — every door runs its OpenCode inside the sandbox container.
 
 > **You do not need** Node, mise, or any toolchain on the host. The container installs everything it needs via `apt` at image-build time.
 
@@ -41,7 +41,7 @@ ocs init my-sandbox        # → ./sandboxes/my-sandbox/
 `my-sandbox` is the sandbox name (lowercase letters, digits, hyphens). It interactively asks for each step (default: yes):
 
 1. **`config/opencode-sandbox-config.yaml`** — copied from this repo's own `config/` (the single source of truth). Pre-filled with `sandbox-name` set to the project name and `opencode-port`.
-2. **Container image profile** — the list of `config/Dockerfile.*` files (minus the reserved `test` one) is shown and your choice is written as the `dockerfile:` key in the config (default: `minimal` — harness + `python3`; pick `full` for the complete dev toolchain).
+2. **Container image profile** — the list of `config/Dockerfile.*` files (minus the reserved `test` one) is shown and your choice is written as the `dockerfile:` key in the config (default: `opencode-minimal` — harness + `python3`; pick an `opencode-full` / `pi-full` / `codex-full` / `claude-full` variant for the complete dev toolchain).
 3. **`config/opencode.jsonc`** — OpenCode model / provider / permission policy (same content for every project; change it if you use a different model).
 4. **`opencode-sandbox-pre-start-container.sh`** — an empty hook (see [Hooks](#8-hooks)) that you can use to export short-lived credentials at start time.
 5. **Build the image** by running `ocs rebuild` (see below).
@@ -51,7 +51,7 @@ After this, the project directory contains:
 ```
 sandboxes/my-sandbox/
 ├── config/
-│   ├── opencode-sandbox-config.yaml   # the only file you normally edit (incl. dockerfile: minimal|full)
+│   ├── opencode-sandbox-config.yaml   # the only file you normally edit (incl. dockerfile: opencode-minimal|opencode-full|pi-mini|pi-full|codex-mini|codex-full|claude-mini|claude-full)
 │   └── opencode.jsonc                 # model / provider / permissions
 └── opencode-sandbox-pre-start-container.sh
 ```
@@ -72,8 +72,8 @@ What it does:
 
 1. Reads `sandbox-name` from `config/opencode-sandbox-config.yaml` and combines it with a short hash of the project root path to form a `SANDBOX_ID` (e.g. `my-project-a3f92c`).
 2. Creates the per-project tree `<project>/.sandbox/{build,state}/`; generates a random web-server password in `build/opencode-password` **only if one does not exist yet** (a rebuild reuses the existing password — it never rotates, so already-authenticated clients keep working; delete the file to force a new one).
-3. Extracts the config into build artifacts: domain whitelist, host ports, intranet endpoints, env passthrough, volume mounts — and the sandbox network CIDR range.
-4. Ensures the **precompiled base images** exist on this host (building them once if they're missing or stale): the neutral `ocs-base` (common packages + `dev` user — no engine CLI, from `config/base.Dockerfile`) and the engine floors — `ocs-opencode-minimal` (+ OpenCode CLI, from `config/opencode-minimal.Dockerfile`) / `ocs-opencode-full` (+ toolchain + CLI + LSP plugin, from `config/opencode-full.Dockerfile`) for opencode projects; `ocs-pi-minimal` / `ocs-pi-full` (+ Node + pi, from `config/pi-minimal.Dockerfile` / `config/pi.Dockerfile`) for pi projects.
+3. Extracts the config into build artifacts: domain whitelist, host ports, intranet endpoints (hostnames resolved host-side, v0.30), endpoint hostname pins (`endpoint-pins.txt` → `--add-host`), config knobs as `OCS_*` env vars (`ocs-env.txt`), env passthrough, volume mounts — and the sandbox network CIDR range.
+4. Ensures the **precompiled base images** exist on this host (building them once if they're missing or stale): the neutral `ocs-base` (common packages + `dev` user — no engine CLI, from `config/base.Dockerfile`) and the engine floors — `ocs-opencode-minimal` (+ OpenCode CLI, from `config/opencode-minimal.Dockerfile`) / `ocs-opencode-full` (+ toolchain + CLI + LSP plugin, from `config/opencode-full.Dockerfile`) for opencode projects; `ocs-pi-minimal` / `ocs-pi-full` (+ Node + pi, from `config/pi-minimal.Dockerfile` / `config/pi.Dockerfile`) for pi projects; `ocs-codex-minimal` / `ocs-codex-full` (Node + Codex CLI, from `config/codex-minimal.Dockerfile` / `config/codex.Dockerfile`) for codex projects; `ocs-claude-minimal` / `ocs-claude-full` (Node + Claude Code, from `config/claude-minimal.Dockerfile` / `config/claude.Dockerfile`) for claude projects.
 5. Builds the Docker image `ocs-<SANDBOX_ID>` by layering the thin per-project tail (squid/firewall config, password, `entrypoint.sh`) on top of the right base, from the profile named by the `dockerfile:` key (`config/Dockerfile.opencode-minimal` / `Dockerfile.opencode-full` / `Dockerfile.pi-mini` / `Dockerfile.pi-full` / `Dockerfile.codex-mini` / `Dockerfile.codex-full` / `Dockerfile.claude-mini` / `Dockerfile.claude-full`).
 
 Because the expensive shared layers live in those once-per-host base images, step 5 is a matter of **seconds** regardless of profile — the first `ocs rebuild` on a host pays for the base(s), everything after is fast.
@@ -84,35 +84,32 @@ Because the expensive shared layers live in those once-per-host base images, ste
 
 ## 5. Running OpenCode — your options
 
-There are four ways to run, all of which use the same image and the same sandbox (firewall + network isolation). You address the project **by name**, e.g. `my-sandbox`:
+There are five ways to run, all of which use the same image and the same sandbox (firewall + network isolation). You address the project **by name**, e.g. `my-sandbox`:
 
 | Goal | Command | Container lifetime |
 |---|---|---|
-| **Web UI** (browser) | `ocs start my-sandbox` then `ocs web my-sandbox` | lives while the terminal is open |
+| **Web container** | `ocs start my-sandbox` | lives while the terminal is open |
 | **TUI** in your terminal | `ocs tui my-sandbox` | one-shot, dies when you `/exit`; `-c`/`-s <id>` resume an aborted session |
 | **One-shot** from a prompt file | `ocs run my-sandbox prompt.md` | one-shot, dies when the task ends |
+| **Plan-mode one-shot** | `ocs plan my-sandbox "design a migration"` | one-shot, dies when the task ends |
 | **Programmatic check / CI** | `ocs test my-sandbox` | one-shot (its own test container), always removed |
 
-All four share the same sandbox guarantees: unprivileged `dev` user, Squid domain whitelist, iptables default-deny egress, dedicated Docker network, **no** Docker daemon access.
+All five share the same sandbox guarantees: unprivileged `dev` user, Squid domain whitelist, iptables default-deny egress, dedicated Docker network, **no** Docker daemon access.
 
 ---
 
-### 5a. Web UI — `ocs start <name>` + `ocs web <name>`
+### 5a. Web container — `ocs start <name>`
 
 ```bash
-ocs start my-sandbox      # starts a web container (Ctrl+C stops + removes it)
-ocs web my-sandbox        # opens http://127.0.0.1:<port> in your browser
+ocs start my-sandbox      # starts the web container (Ctrl+C stops + removes it)
 ```
 
 Authenticate in the browser with:
 
 - **Username:** `opencode`
 - **Password:** the contents of `<project>/.sandbox/build/opencode-password`
-  (or use `ocs web-auth my-sandbox` to open a pre-authenticated URL for the first visit)
 
-`ocs terminal my-sandbox` attaches an OpenCode terminal session to this running web container.
-
-> **Parallel projects:** each sandbox exposes its web port on `127.0.0.1`. If two sandboxes on the same host use the same `opencode-port`, the second start fails with "port already allocated". Give parallel projects different `opencode-port` values, or use the one-shot modes (`ocs run <name> …`, `ocs tui <name>`) which publish no port at all.
+> **Parallel projects:** each running web container (`ocs start`) exposes its web port on `127.0.0.1`. If two sandboxes on the same host use the same `opencode-port`, the second start fails with "port already allocated". Give parallel projects different `opencode-port` values, or use the one-shot modes (`ocs run <name> …`, `ocs tui <name>`) which publish no port at all.
 
 ---
 
@@ -171,7 +168,7 @@ ocs plan "draft an implementation plan"              # from inside a project
 
 ### 5d. Security test — `ocs test <name>`
 
-Runs the sandbox security suite in its own one-shot container (no web container needed), which is always removed afterwards. It builds from the reserved `config/Dockerfile.test` profile (a network-analysis image: `nmap`, `tcpdump`, DNS tools, `python3`, `jq`) under its own tag `ocs-<SANDBOX_ID>-test`, so it does **not** touch the project's working image (built from `minimal` or `full`). The test image is **kept on a pass** (cached for a fast re-run) and **removed on a fail/crash** (plus by `ocs clean` / `ocs kill`):
+Runs the sandbox security suite in its own one-shot container (no web container needed), which is always removed afterwards. It builds from the reserved `config/Dockerfile.test` profile (a network-analysis image: `nmap`, `tcpdump`, DNS tools, `python3`, `jq`) under its own tag `ocs-<SANDBOX_ID>-test`, so it does **not** touch the project's working image (built from the project's `dockerfile:` profile). The test image is **kept on a pass** (cached for a fast re-run) and **removed on a fail/crash** (plus by `ocs clean` / `ocs kill`):
 
 ```bash
 ocs test my-sandbox
@@ -237,8 +234,9 @@ http-domain-whitelist:          # outbound HTTP/HTTPS allowed via the proxy — 
 host-ports:                     # disabled by default — no host TCP ports reachable unless added
   # - 5432                      #   reach via the hostname `docker.host`
 
-intranet-endpoints:             # ip:port services reachable directly (no proxy)
+intranet-endpoints:             # <ipv4|hostname>:port services reachable directly (no proxy)
   - 192.168.0.10:11434          #   e.g. your on-prem Ollama / database (use your own)
+  # - myserver.bylocal.local:3306   # hostname OK — resolved HOST-SIDE at derivation (v0.30)
 
 agent-dns: deny                 # deny (default) = no DNS exfil channel; allow = agent may resolve hostnames
 
@@ -271,8 +269,8 @@ sensitive-paths:                # extra workspace sub-paths to pin READ-ONLY (ad
 
 - **`http-domain-whitelist`** — domains the Squid proxy will forward. **Empty by default — nothing is allowed until you add a domain.** A leading dot covers subdomains.
 - **`host-ports`** — for databases/servers on the host machine. **Disabled by default (empty)**; add ports only if needed. Use the hostname `docker.host` (not `localhost`) inside the container.
-- **`intranet-endpoints`** — for on-prem services on other machines. This must include your model endpoint or the agent cannot reach it (see `ocs test` SKIP hint). Endpoints are `ip:port` **by design** — the agent's own DNS is denied by default (`agent-dns: deny`), so nothing inside the container may rely on hostname resolution for endpoints.
-- **`agent-dns`** — `deny` (default) or `allow`. `deny` is the secure path (no DNS exfil/C2 channel); `allow` re-opens the resolver for the agent — only turn this on when an endpoint must be a hostname (e.g. model `baseURL`).
+- **`intranet-endpoints`** — for on-prem services on other machines. This must include your model endpoint or the agent cannot reach it (see `ocs test` SKIP hint). Entries are `<ipv4|hostname>:port` — hostnames are fine since v0.30: they are resolved HOST-SIDE at derivation (IPv4 only) and pinned via `--add-host` (the `endpoint-pins.txt` artifact → the container's `/etc/hosts`), so `agent-dns: deny` stays the default even with hostname endpoints; the firewall carries the RESOLVED `ipv4:port`.
+- **`agent-dns`** — `deny` (default) or `allow`. `deny` is the secure path (no DNS exfil/C2 channel); `allow` re-opens the resolver for the agent — only turn this on when the agent must resolve hostnames BEYOND the configured `intranet-endpoints:`/model-endpoint entries (those are resolved host-side and pinned, so they never need `allow`).
 - **`env-passthrough` / `env`** — credentials (via passthrough; passed at start time through a per-run `0600` env file, so they never appear on the `docker run` command line) and non-secret context (via `env`).
 - **`volume-mounts` / `read-only-mounts`** — extra host directories mounted into the container (`CONTAINER_DIR: HOST_DIR`), read-write or read-only respectively. The workspace stays the only writable output dir; use `read-only-mounts` for input/reference data.
 - **`sandbox-network-cidr`** — the private range all your sandboxes draw from; each sandbox gets its own `/24` inside it, L2-separated from the others.
@@ -383,7 +381,7 @@ If it contains secrets, add it to `.gitignore`.
 | Situation | Command |
 |---|---|
 | First-time setup | `ocs init my-sandbox` then `ocs start my-sandbox` |
-| Daily use (web) | `ocs start my-sandbox` then `ocs web my-sandbox` |
+| Daily use (web) | `ocs start my-sandbox` |
 | Daily use (TUI) | `ocs tui my-sandbox` |
 | Resume an aborted TUI session | `ocs tui my-sandbox -c` (last) · `-s <id>` (one) |
 | One-shot task | `ocs run my-sandbox prompt.md` |
@@ -404,7 +402,7 @@ If it contains secrets, add it to `.gitignore`.
 - **"port is already allocated"** — two sandboxes are using the same `opencode-port`. Use different ports, or switch to the portless one-shot modes.
 - **"I see all the models / the context limit looks wrong"** — the model pin lives in `config/opencode.jsonc` (see §7: `model` + `enabled_providers` + `limit.context`). Check, in order: (1) the file exists in **this project's** `config/` dir (every sandbox mounts its *own* copy — an old project may still hold a pre-v0.7 stale one); (2) a door/container started **before** the config was fixed still runs the old state — stop and re-run it (`ocs kill <name>` + start); (3) verify with `opencode models` inside a fresh container — it must list exactly one model. `ocs test` case 30 covers this regression.
 - **Agent case SKIPs in `ocs test`** — the model endpoint (your Ollama `ip:port`) is not reachable from the container. Add it to `intranet-endpoints` in `config/opencode-sandbox-config.yaml` and rebuild.
-- **The agent cannot resolve a hostname (DNS "no answer"/timeout)** — expected with the default `agent-dns: deny` (the DNS exfil/C2 channel is closed). Two options: address the endpoint by IP (`intranet-endpoints: - ip:port`, and give the model `baseURL` an IP), or set `agent-dns: allow` in the config and rebuild if you accept the DNS exfil risk.
+- **The agent cannot resolve a hostname (DNS "no answer"/timeout)** — expected with the default `agent-dns: deny` (the DNS exfil/C2 channel is closed). Two options: add the endpoint to `intranet-endpoints:` as `hostname:port` (resolved HOST-SIDE at derivation + pinned via `--add-host`, v0.30 — no `allow` needed), or set `agent-dns: allow` in the config and rebuild if you accept the DNS exfil risk (needed only for hostnames beyond the configured endpoints).
 - **A test case FAILed and the image vanished** — by design. `ocs rebuild` brings it back.
 - **Container runs out of memory / is killed (OOM) or feels CPU-limited** — every sandbox runs with host-DoS guards by default: `--memory=4g --memory-swap=4g --cpus=2.0 --pids-limit=256 --ulimit=fsize=8g --security-opt=no-new-privileges:true`, plus a **read-only rootfs with sized tmpfs** for `/tmp` / `/run` / `/var/tmp` / `$HOME` and **IPv6 disabled** in the namespace (see README → Network isolation). Override per project with the `cpus:` / `memory:` / `pids:` / `disk:` policy keys in `config/opencode-sandbox-config.yaml`, run `ocs rebuild`, and start again — no image rebuild needed.
 - **A write fails with "File too large" / the agent cannot create a big file** — the `disk:` policy key (default `8g`) caps the size of a single file (`RLIMIT_FSIZE`). Raise it in `config/opencode-sandbox-config.yaml` and `ocs rebuild` if the project legitimately needs larger files. Note this caps one file, not total disk usage.

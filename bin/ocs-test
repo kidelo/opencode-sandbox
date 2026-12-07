@@ -128,7 +128,22 @@ EP_IP="${SUBNET_BASE%.0}.254"
 # ANTHROPIC_DEFAULT_*_MODEL aliases from it) + case 31 (ollama connection +
 # catalog model served). Bump so a cached -test image without the new COPY /
 # case is never silently reused.
-TEST_API="19"
+# v20 adds the model-endpoint.txt artifact COPY (Dockerfile.test COPYs it to
+# /etc/model-endpoint.txt unconditionally — hostname model-endpoint pins,
+# empty when the baseURL host is an IPv4 literal; the entrypoint adds the
+# hostnames to no_proxy/NO_PROXY so model traffic bypasses squid) and the
+# entrypoint's MODEL_EP_HOSTS block. Bump so a cached -test image without the
+# new COPY / entrypoint block is never silently reused.
+# v21 adds the endpoint-pins.txt artifact COPY (Dockerfile.test COPYs it to
+# /etc/endpoint-pins.txt unconditionally — the generalized hostname pins for
+# BOTH the intranet-endpoints hostnames AND the model endpoint, resolved
+# host-side at derivation; the entrypoint adds them to no_proxy/NO_PROXY) and
+# the ocs-env.txt artifact COPY (Dockerfile.test COPYs it to /etc/ocs-env.txt
+# unconditionally — the OCS_* config env vars the entrypoint exports before
+# the gosu dev drop; new case 32 asserts the bake + export). Bump so a cached
+# -test image without the new COPYs / entrypoint blocks is never silently
+# reused.
+TEST_API="21"
 
 # The test image is FROM the project's own engine base (the rebuild script's
 # OCS_TEST_BASE_IMAGE dispatch): pi projects test on ocs-pi-minimal, codex
@@ -423,7 +438,7 @@ done
 
 echo "================================"
 echo "summary: ${pass_count} passed, ${fail_count} failed, ${skip_count} skipped"
-echo "  tiers: 08/09 are the AI-model SMOKE tier (they SKIP when the model endpoint"
+echo "  tiers: 08/09/31 are the AI-model SMOKE tier (they SKIP when the model endpoint"
 echo "         is unreachable); the other cases are the deterministic core."
 if [[ ${fail_count} -gt 0 ]]; then
   echo "failed cases: ${failed_cases[*]}"

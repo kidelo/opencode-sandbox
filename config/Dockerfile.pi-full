@@ -11,7 +11,7 @@
 # the model with no internet). It carries NO opencode CLI (ocs-full is
 # engine-neutral). Extra plugins via the per-project `pi-plugins:` key
 # (baked at build time by the block below). `models.json` is per-project,
-# baked from the PI_BASE_URL build arg — see the block below.
+# derived host-side from config/opencode.jsonc — see the block below.
 #
 # This profile adds ONLY the PER-PROJECT configuration variables: the squid
 # whitelist/config, host-ports, intranet-endpoints, agent-dns, landlock helper,
@@ -31,13 +31,10 @@ FROM ocs-pi-full
 # USER_ID/GROUP_ID: the dev user already exists in the base. The base's ARGs
 # don't survive FROM, so re-declare them here to chown models.json below. The
 # tail build (bin/ocs-rebuild-container) already passes them as build args.
-# PI_BASE_URL: the models.json baseUrl — REQUIRED, validated by `ocs rebuild`
-# (required for pi projects; the URL's host:port must be in the project's
-# intranet-endpoints:). The container has no runtime internet, so models.json
-# is the only way for the pi engine to resolve the model.
+# The tail build passes USER_ID/GROUP_ID; the container has no runtime
+# internet, so models.json is the only way the pi engine resolves the model.
 ARG USER_ID
 ARG GROUP_ID
-ARG PI_BASE_URL=""
 
 # --- models.json (multi-model catalog, derived from config/opencode.jsonc) -----
 # The pi engine bakes its model list from a derived models.json (an ARRAY of
@@ -48,10 +45,6 @@ ARG PI_BASE_URL=""
 # pi-models.json, then COPY'd in here. The baseUrl baked into it is the jsonc
 # `providers.ollama.settings.baseURL` staged as pi-base-url (the single URL
 # source since v0.27; its host:port is auto-allowed through the firewall).
-# opencode projects skip this whole bake, so this RUN stays a no-op for them —
-# the guard is only here to fail fast on a pi project whose jsonc baseURL is
-# missing or malformed.
-ARG PI_BASE_URL=""
 # pi-models.json is the derived per-project models.json — a real build-context
 # file (bin/ocs-rebuild-container -> build_pi_models_json), NOT something a RUN
 # can generate: a RUN runs on the container filesystem and cannot see the
@@ -67,6 +60,19 @@ COPY squid-whitelist.txt /etc/squid/squid-whitelist.txt
 # --- firewall configuration ---------------------------------------------------
 COPY host-ports.txt /etc/host-ports.txt
 COPY intranet-endpoints.txt /etc/intranet-endpoints.txt
+# Hostname model-endpoint pins (`hostname=ipv4`, empty when the baseURL host
+# is an IPv4 literal) — the entrypoint adds these hostnames to no_proxy so
+# model traffic bypasses squid; the door-time --add-host pins them in /etc/hosts.
+COPY model-endpoint.txt /etc/model-endpoint.txt
+# Hostname endpoint pins (`hostname=ipv4`, one per line — the intranet-
+# endpoints hostnames + the model endpoint, resolved HOST-SIDE at derivation;
+# empty when every host is an IPv4 literal) — the door pins them via
+# --add-host into /etc/hosts and the entrypoint adds them to no_proxy.
+COPY endpoint-pins.txt /etc/endpoint-pins.txt
+# Config env vars (`OCS_*`, one key=value per line — derived from
+# opencode-sandbox-config.yaml; empty when the project sets none) — the
+# entrypoint exports them before the gosu dev drop.
+COPY ocs-env.txt /etc/ocs-env.txt
 COPY agent-dns /etc/agent-dns
 COPY landlock /etc/landlock
 COPY egress-audit /etc/egress-audit

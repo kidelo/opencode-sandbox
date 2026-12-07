@@ -51,6 +51,19 @@ COPY squid-whitelist.txt /etc/squid/squid-whitelist.txt
 # so layered here rather than baked into the shared base.
 COPY host-ports.txt /etc/host-ports.txt
 COPY intranet-endpoints.txt /etc/intranet-endpoints.txt
+# Hostname model-endpoint pins (`hostname=ipv4`, empty when the baseURL host
+# is an IPv4 literal) — the entrypoint adds these hostnames to no_proxy so
+# model traffic bypasses squid; the door-time --add-host pins them in /etc/hosts.
+COPY model-endpoint.txt /etc/model-endpoint.txt
+# Hostname endpoint pins (`hostname=ipv4`, one per line — the intranet-
+# endpoints hostnames + the model endpoint, resolved HOST-SIDE at derivation;
+# empty when every host is an IPv4 literal) — the door pins them via
+# --add-host into /etc/hosts and the entrypoint adds them to no_proxy.
+COPY endpoint-pins.txt /etc/endpoint-pins.txt
+# Config env vars (`OCS_*`, one key=value per line — derived from
+# opencode-sandbox-config.yaml; empty when the project sets none) — the
+# entrypoint exports them before the gosu dev drop.
+COPY ocs-env.txt /etc/ocs-env.txt
 COPY agent-dns /etc/agent-dns
 COPY landlock /etc/landlock
 COPY egress-audit /etc/egress-audit

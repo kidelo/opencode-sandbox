@@ -182,6 +182,36 @@ while IFS= read -r endpoint || [[ -n "${endpoint:-}" ]]; do
   INTRANET_IPS+=("${endpoint%%:*}")
 done < /etc/intranet-endpoints.txt
 
+# Hostname endpoint pins (`hostname=ipv4`, one per line in
+# /etc/endpoint-pins.txt — the intranet-endpoints hostnames + the model
+# endpoint, resolved HOST-SIDE at derivation, empty when every host is an
+# IPv4 literal). The door pins them via --add-host into this container's
+# /etc/hosts (host-side resolution, IPv4 only — see bin/shared
+# resolve_host_ipv4); the firewall rule already targets the resolved IP via
+# the intranet-endpoints entry. What remains for the proxy: the hostnames
+# must be in no_proxy/NO_PROXY so HTTP clients (codex reqwest, opencode
+# fetch, claude, pi) talk DIRECTLY to the endpoint instead of routing the
+# hostname through squid (whose priv_dst ACL would deny a private-IP
+# destination anyway).
+EP_HOSTS=()
+if [[ -s /etc/endpoint-pins.txt ]]; then
+  while IFS='=' read -r ep_host ep_ip || [[ -n "${ep_host:-}" ]]; do
+    [[ -z "${ep_host:-}" || -z "${ep_ip:-}" ]] && continue
+    EP_HOSTS+=("${ep_host}")
+  done < /etc/endpoint-pins.txt
+fi
+
+# Hostname model-endpoint pins (`hostname=ipv4`, one per line in
+# /etc/model-endpoint.txt — empty when the model baseURL host is an IPv4
+# literal). Same mechanism as the endpoint pins above.
+MODEL_EP_HOSTS=()
+if [[ -s /etc/model-endpoint.txt ]]; then
+  while IFS='=' read -r me_host me_ip || [[ -n "${me_host:-}" ]]; do
+    [[ -z "${me_host:-}" || -z "${me_ip:-}" ]] && continue
+    MODEL_EP_HOSTS+=("${me_host}")
+  done < /etc/model-endpoint.txt
+fi
+
 # ---------------------------------------------------------------------------
 # Environment: route outbound traffic through squid — only when squid is
 # active (a non-empty whitelist). When it is not active, no_proxy is left
@@ -196,6 +226,9 @@ if [[ -s /etc/squid/squid-whitelist.txt ]]; then
   [[ -n "${HOST_IP}" ]] && _no_proxy_hosts="${_no_proxy_hosts},${HOST_IP}"
   for _ip in ${INTRANET_IPS[@]+"${INTRANET_IPS[@]}"}; do
     _no_proxy_hosts="${_no_proxy_hosts},${_ip}"
+  done
+  for _h in ${EP_HOSTS[@]+"${EP_HOSTS[@]}"} ${MODEL_EP_HOSTS[@]+"${MODEL_EP_HOSTS[@]}"}; do
+    _no_proxy_hosts="${_no_proxy_hosts},${_h}"
   done
   export no_proxy="${_no_proxy_hosts}"
   export NO_PROXY="${_no_proxy_hosts}"
@@ -320,47 +353,44 @@ fi
 
 # ---------------------------------------------------------------------------
 # codex engine seeding (codex one-shot door).
-# The codex CLI + its config.toml are baked into the image at /opt/ocs/codex
-# (build time — the container has no internet, so this is the only way to get
-# codex's offline model resolution). The config.toml points the
-# ollama-local provider at the intranet endpoint. codex reads its config from
-# $CODEX_HOME/config.toml (the user-level config — project-scoped .codex cannot
-# set provider keys). Seed $CODEX_HOME into the dev home and export CODEX_HOME
-# so the codex CLI resolves config.toml from there. The door-time ro-bind
-# mounts the freshly derived config over /home/dev/.codex/config.toml (see
-# build_run_flags), so a catalog/base-url edit reaches codex without `ocs
-# rebuild`; the image bake is the fallback for contexts that skip the bind (the
-# ocs test harness containers). Skipped when /opt/ocs/codex/config.toml is
-# absent (non-codex projects), so their start-up stays clean.
+# The codex CLI + its config.toml + the derived model catalog (models.json,
+# referenced via model_catalog_json in the config) are baked into the image at
+# /opt/ocs/codex (build time — the container has no internet, so this is the
+# only way to get codex's offline model resolution). The config.toml points
+# the ollama-local provider at the intranet endpoint. codex reads its config
+# from $CODEX_HOME/config.toml (the user-level config — project-scoped .codex
+# cannot set provider keys). Seed $CODEX_HOME into the dev home and export
+# CODEX_HOME so the codex CLI resolves config.toml from there.
+#
+# The door-time ro-binds mount the freshly derived artifacts over the IMAGE
+# BAKE paths (/opt/ocs/codex/config.toml + /opt/ocs/codex/models.json — see
+# build_run_flags), NOT over $CODEX_HOME. The entrypoint SEEDS both into
+# $CODEX_HOME (fresh tmpfs on every door run) as dev-owned copies, so a
+# catalog/base-url edit reaches codex without `ocs rebuild` AND codex's
+# config service can write back into $CODEX_HOME/config.toml (it persists
+# memory settings — use_memories/generate_memories — + trust settings there;
+# a ro-bind on that path made those writes fail with "failed to store memory
+# settings"). The image bake is the fallback for contexts that skip the binds
+# (the ocs test harness containers). Skipped when
+# /opt/ocs/codex/config.toml is absent (non-codex projects), so their
+# start-up stays clean.
 # ---------------------------------------------------------------------------
 if [[ -f /opt/ocs/codex/config.toml ]]; then
   export CODEX_HOME="/home/dev/.codex"
-  # Ensure the CODEX_HOME dir exists and the config is reachable there. The
-  # door-time ro-bind already mounts the live config at this path; the image
-  # bake is the fallback (copy it in when the bind is absent, e.g. test image).
-  # NOTE: codex's in-process app-server WRITES inside $CODEX_HOME (socket +
-  # state), so the dir must be dev-writable even when the bind already put
-  # config.toml there — Docker auto-creates bind-mount parents root-owned, and
-  # dev cannot write into a root-owned dir (codex then fails with "failed to
-  # initialize in-process app-server client: Permission denied"). The chown is
-  # skipped for the door-bind case by the mtime guard below... actually the
-  # chown is unconditional and cheap (one stat + chmod on an existing dir).
-  if [[ ! -f "${CODEX_HOME}/config.toml" ]]; then
-    # Single quotes keep $CODEX_HOME for the gosu'd shell — do NOT quote it
-    # here; shellcheck's SC2016 is intentional (see AGENTS.md lint rules).
+  # $CODEX_HOME is on the /home/dev tmpfs — fresh (empty) on every door run,
+  # and dev-owned (the entrypoint copies AS dev via gosu). No root-owned
+  # bind-parent dir to fix up any more: the binds land on the /opt/ocs bake
+  # paths, and the seed copies below create the dir dev-owned. codex's
+  # in-process app-server writes inside $CODEX_HOME (socket + state +
+  # config.toml write-back), so everything there must be dev-writable.
+  # shellcheck disable=SC2016
+  gosu dev bash -c 'mkdir -p "$CODEX_HOME" && cp -f /opt/ocs/codex/config.toml "$CODEX_HOME/config.toml"'
+  # The derived model catalog — codex's model_catalog_json points at
+  # $CODEX_HOME/models.json; seed it too (inert empty stub on non-codex
+  # test images; the real derived catalog on codex projects).
+  if [[ -f /opt/ocs/codex/models.json ]]; then
     # shellcheck disable=SC2016
-    gosu dev bash -c 'mkdir -p "$CODEX_HOME" && cp /opt/ocs/codex/config.toml "$CODEX_HOME/config.toml"'
-  else
-    # Bind case: Docker auto-created /home/dev/.codex root-owned for the
-    # ro-bind (a bind-mount parent is created root:root). codex's in-process
-    # app-server WRITES inside $CODEX_HOME (socket + state), so the dir must
-    # be dev-writable or codex fails with "failed to initialize in-process
-    # app-server client: Permission denied". Root can chmod a root-owned dir
-    # without CAP_CHOWN (verified: chmod 0777 on the auto-created dir makes
-    # it dev-writable under gosu), so open it up — the config.toml inside is
-    # still ro-bound, so nothing tamperable lands there. NOTE: chmod runs as
-    # ROOT here (the entrypoint is root) — dev cannot chmod a root-owned dir.
-    chmod 0777 "${CODEX_HOME}" 2>/dev/null || true
+    gosu dev bash -c 'cp -f /opt/ocs/codex/models.json "$CODEX_HOME/models.json"'
   fi
   # Make the baked codex CLI (installed to /opt/ocs/codex/bin) reachable on
   # PATH for the codex door; harmless for other doors.
@@ -415,6 +445,27 @@ if [[ -f /etc/claude-base-url ]]; then
     export PATH="/opt/ocs/claude/bin:${PATH}"
     echo ">> claude engine env exported (ANTHROPIC_BASE_URL=${ANTHROPIC_BASE_URL})"
   fi
+fi
+
+# ---------------------------------------------------------------------------
+# Config env vars (`OCS_*`) — exported from /etc/ocs-env.txt (`key=value`
+# per line; empty when the project sets none). The artifact is derived from
+# config/opencode-sandbox-config.yaml at every door/rebuild and ro-bound
+# over the image bake, so a config edit reaches the container on the next
+# door run. Exported here (before the `gosu dev` drop) so every door —
+# opencode/pi/codex/claude — sees them.
+# ---------------------------------------------------------------------------
+if [[ -s /etc/ocs-env.txt ]]; then
+  while IFS='=' read -r ocs_key ocs_val || [[ -n "${ocs_key:-}" ]]; do
+    [[ -z "${ocs_key:-}" ]] && continue
+    # Only OCS_-prefixed names are exported — the artifact is project-owned
+    # policy, never a channel for arbitrary env injection.
+    case "${ocs_key}" in
+      OCS_*) export "${ocs_key}=${ocs_val}" ;;
+      *) echo ">> ocs-env: skipped non-OCS_ entry '${ocs_key}'" >&2 ;;
+    esac
+  done < /etc/ocs-env.txt
+  echo ">> config env vars exported from /etc/ocs-env.txt (OCS_*)"
 fi
 
 # ---------------------------------------------------------------------------

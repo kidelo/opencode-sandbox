@@ -13,7 +13,8 @@
 # ro-bound at door time):
 #   pi       — /opt/ocs/pi-agent/models.json (providers.ollama.baseUrl + models[0].id)
 #   codex    — /home/dev/.codex/config.toml ([model_providers.ollama-local].base_url
-#              + top-level model pin)
+#              + top-level model pin; the entrypoint seeds it from the
+#              /opt/ocs/codex/config.toml image bake at door time)
 #   claude   — /etc/claude-base-url (bare origin) + /etc/claude-model (catalog id)
 #   opencode — /etc/opencode/opencode.jsonc (providers.ollama.settings.baseURL
 #              + the first catalog model id)

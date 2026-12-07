@@ -103,10 +103,15 @@ host-ports:
   # - 27017
 
 # Intranet ip:port endpoints the container may reach directly,
-# bypassing the proxy (e.g. on-prem services). Format: ipv4:port
+# bypassing the proxy (e.g. on-prem services). Format: <ipv4|hostname>:port
+# (e.g. 10.0.0.5:3306 or myserver.bylocal.local:3306). Hostnames are resolved
+# HOST-SIDE at derivation time (IPv4 only) and pinned into the container via
+# --add-host (endpoint-pins.txt → /etc/hosts), so the agent resolves them
+# without container DNS — the agent-dns gate stays intact. Requires a rebuild.
 intranet-endpoints:
   # - 10.0.0.5:3306
-  # Example: your local model server (Ollama etc.) — fill in your own ip:port,
+  # - myserver.bylocal.local:3306
+  # Example: your local model server (Ollama etc.) — fill in your own endpoint,
   # then run `ocs rebuild`.
   # CHANGE-ME: this repo ships a self-hosted Ollama address; replace with
   # your own endpoint (it must match opencode.jsonc's provider baseURL).

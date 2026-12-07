@@ -57,19 +57,39 @@ not just at build time.
   image-baked allow-lists).
 
 ### codex (door time)
-- codex reads its model + provider from `config.toml` (`$CODEX_HOME/config.toml`),
-  NOT from the opencode.jsonc mount (same reason as pi).
-- `build_codex_config_toml()` (in `bin/shared`) transforms the same catalog:
-  `model` = the FIRST catalog model id, `model_context_window` from the
-  first model's `limit.context`, `web_search = "disabled"`, and the
-  `model_providers.ollama-local` block from the jsonc
-  `providers.ollama.settings.baseURL` (`base_url` with `/v1`, `wire_api = "responses"`,
-  `requires_openai_auth = false`). The provider id must NOT be `ollama` —
-  codex reserves built-in ids and hard-fails overrides.
-- Same door-time derivation: every door re-derives + re-binds the
-  `config.toml` read-only (`/home/dev/.codex/config.toml`); the entrypoint
-  seeds it into the writable `$CODEX_HOME` (with `TMPDIR` outside `/tmp` —
-  codex refuses PATH helper binaries under `/tmp`).
+- codex reads its model + provider from `config.toml` + the model catalog
+  (`$CODEX_HOME/config.toml` + `$CODEX_HOME/models.json`), NOT from the
+  opencode.jsonc mount (same reason as pi).
+- `build_codex_config_toml()` (in `bin/shared`) transforms the same catalog
+  into a COUPLED PAIR:
+  - the `config.toml`: `model` = the FIRST catalog model id,
+    `model_context_window` from the first model's `limit.context`,
+    `web_search = "disabled"`, `model_catalog_json = "/home/dev/.codex/models.json"`
+    (verified against codex 0.174.0 — it FULLY replaces the bundled catalog,
+    so the `/model` picker lists exactly the jsonc models, no OpenAI
+    built-ins), and the `model_providers.ollama-local` block from the jsonc
+    `providers.ollama.settings.baseURL` (`base_url` with `/v1`, `wire_api = "responses"`,
+    `requires_openai_auth = false`). The provider id must NOT be `ollama` —
+    codex reserves built-in ids and hard-fails overrides.
+  - the sibling `codex-models.json` (`{"models": [...]}`): one entry per
+    jsonc catalog model with ALL 13 required `ModelInfo` fields
+    (`slug`, `display_name`, `description`, `supported_reasoning_levels`,
+    `shell_type: "unified_exec"`, `visibility: "list"`, `supported_in_api`,
+    `priority`, `support_verbosity`, `default_verbosity`,
+    `apply_patch_tool_type: "freeform"`, `truncation_policy {tokens, 10000}`,
+    `experimental_supported_tools: []` — the empty list is REQUIRED by serde,
+    the field has no default) + the MANDATORY `base_instructions` (plain
+    literal prose; codex errors "missing both base_instructions and
+    model_messages.instructions_template" without it) + `context_window`.
+- Same door-time derivation: every door re-derives + re-binds BOTH artifacts
+  read-only over the IMAGE-BAKE paths (`/opt/ocs/codex/config.toml` +
+  `/opt/ocs/codex/models.json`); the entrypoint seeds them into the writable
+  `$CODEX_HOME` (with `TMPDIR` outside `/tmp` — codex refuses PATH helper
+  binaries under `/tmp`). The ro-bind deliberately targets the bake paths,
+  NOT `$CODEX_HOME/config.toml`: codex's config service persists memory/trust
+  settings into config.toml, and a ro-bind there broke the write-back
+  ("failed to store memory settings", EROFS) — seeding a dev-owned copy into
+  the tmpfs keeps those writes working while the host artifacts stay intact.
 - Codex does NOT have per-model tables (`[models.<id>]`): TOML keys with `:`
   are invalid unquoted, so only `[models.new_thread]` exists.
 
@@ -91,3 +111,36 @@ mount. Deriving pi's models.json / codex's config.toml from the
 opencode.jsonc catalog keeps ONE config file authoritative — and since the
 derivation happens at door time (not just at rebuild), the catalog is the
 source of truth for every engine without any manual bake step.
+
+## The endpoint host: IPv4 literal or hostname (v0.29, generalized v0.30)
+
+`providers.ollama.settings.baseURL` accepts `http(s)://<ipv4|hostname>:<port>[/path]`
+(port required). Both derivation paths (`derive_door_config()` in `bin/shared`
+and the rebuild path) validate it step-wise (scheme → authority → port
+1–65535 → IPv4 octets 0–255 or hostname labels). When the host is a
+**hostname**, it is resolved **HOST-SIDE** (IPv4 A records only —
+`resolve_host_ipv4()` in `bin/shared`, python3 `socket.gethostbyname`;
+unresolvable → the derivation/rebuild aborts with a clear error) and the
+mapping is pinned into the container as `hostname=ipv4` in the
+`model-endpoint.txt` artifact → `--add-host` → the container's `/etc/hosts`
+(every resolver checks it BEFORE any DNS — the `agent-dns: deny` gate stays
+intact). The firewall allowlist (`intranet-endpoints.txt`) carries the
+RESOLVED `ipv4:port` (iptables never resolves hostnames), and the entrypoint
+adds the hostname to `no_proxy`/`NO_PROXY` so model traffic bypasses squid.
+An IPv4-literal baseURL commits an EMPTY `model-endpoint.txt` (stale-pin
+hygiene). All Dockerfile profiles `COPY model-endpoint.txt` unconditionally.
+
+Since v0.30 the SAME mechanism is generalized for `intranet-endpoints`:
+entries are `<ipv4|hostname>:port` (e.g. `myserver.bylocal.local:3306`). A
+hostname entry is resolved host-side (same `resolve_host_ipv4()`) and its pin
+goes into the new `endpoint-pins.txt` artifact — the canonical `--add-host`
++ `no_proxy` source for ALL endpoint hostnames (the model endpoint's pin is
+also appended there when the baseURL host is a hostname). The resolved
+`ipv4:port` is what lands in `intranet-endpoints.txt` (the firewall
+allowlist). No squid, no container DNS needed for these endpoints.
+
+The project config also reaches the container as env vars since v0.30: the
+new `ocs-env.txt` artifact (`OCS_<KEY>=<value>` lines — sandbox identity,
+agent-dns, port, policy + hardening knobs; unset keys dropped) is baked into
+every image profile and ro-bound live at door time; the entrypoint exports
+every `OCS_*` line before the `gosu dev` drop.

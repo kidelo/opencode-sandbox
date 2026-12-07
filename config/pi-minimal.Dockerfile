@@ -6,8 +6,8 @@
 # `pi-mini` profile build, so the expensive pi-specific parts (the Node.js
 # toolchain + the pi-agent managed tree + its extensions) are installed ONCE
 # per host and reused by every pi-mini-profile project. (models.json is NOT
-# baked here — it is per-project, written by the pi-mini/pi-full tails from
-# the `pi-base-url:` build arg so the base stays host-shared.)
+# baked here — it is per-project, derived host-side and staged as pi-models.json
+# by the tail build so the base stays host-shared.)
 #
 # Layers on ocs-base (config/base.Dockerfile — the NEUTRAL harness floor:
 # apt base set, locales, dev user + dirs, git-hook neutralization, xdg-open
@@ -72,8 +72,8 @@ RUN set -e ; \
 # the NPM_PREFIX env which npm 11 ignores). Then the managed recipe bakes the
 # extra plugin (pi-subagents) — REQUIRED for offline use (the container has no
 # internet). models.json (which points the ollama provider at the project's
-# intranet endpoint) is baked by the pi-mini/pi-full tails from the
-# PI_BASE_URL build arg, so the base stays host-shared.
+# intranet endpoint) is derived host-side at `ocs rebuild` and staged as
+# pi-models.json for the pi-mini/pi-full tails, so the base stays host-shared.
 ARG PI_CODING_AGENT_DIR="/opt/ocs/pi-agent"
 RUN set -e ; \
     mkdir -p "${PI_CODING_AGENT_DIR}" \
