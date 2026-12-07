@@ -119,14 +119,17 @@ intranet-endpoints:
   # your own endpoint (it must match opencode.jsonc's provider baseURL).
   - 192.168.0.139:11434
 
-# Host env vars forwarded into the container.
-# Both key and value are required: CONTAINER_VAR: HOST_VAR
+# Env vars forwarded into the container (v0.34 — mixed modes).
+# Two forms:
+#   KEY: ${NAME}    expand host env var NAME at door time (recommended for
+#                   secrets — value never committed)
+#   KEY: VALUE      literal value from config (non-secret constants only)
 env-passthrough:
-  GH_TOKEN: GH_TOKEN
-  # ANTHROPIC_API_KEY: ANTHROPIC_API_KEY
-  # OPENAI_API_KEY: OPENAI_API_KEY
-  # DB_USER: DB_USER
-  # DB_PASSWORD: DB_PASSWORD
+  GH_TOKEN: ${GH_TOKEN}
+  # ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
+  # OPENAI_API_KEY: ${OPENAI_API_KEY}
+  # DEBUG_LEVEL: 3  (literal — always direct from config)
+  # BUILD_MODE: release
 
 # Literal env vars — static values written directly into the container env.
 # Unlike env-passthrough (which forwards HOST env vars at start time), these

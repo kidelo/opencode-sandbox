@@ -1990,6 +1990,13 @@ build_run_flags() {
   # truncated/removed on every run so it never goes stale. Docker parses the
   # file WITHOUT a shell (no expansion, no comment stripping in values), which
   # is exactly what we want for opaque credentials.
+  #
+  # Value forms (v0.34 — mixed modes in one section, resolved at DOOR time):
+  #   KEY: ${NAME}    host env expansion — read $NAME when the container starts
+  #                   (explicit wrapper; unset on host → skipped, logged)
+  #   KEY: <value>    direct literal value from the config (ALWAYS — never a
+  #                   variable name; e.g. NAME or 1000 or abc-def are all
+  #                   taken verbatim from the config)
   local ENV_PASSTHROUGH_FILE="${OPENCODE_SANDBOX_DIR}/env-passthrough.txt"
   local ENV_RUNTIME_FILE="${OPENCODE_SANDBOX_DIR}/env-passthrough.runtime"
   local env_runtime_count=0
@@ -1999,26 +2006,33 @@ build_run_flags() {
     while IFS= read -r entry || [[ -n "${entry}" ]]; do
       [[ -z "${entry}" ]] && continue
       local container_name="${entry%%=*}"
-      local host_name="${entry#*=}"
+      local value_part="${entry#*=}"
       # Defense in depth: skip (not crash) any entry whose name (container-
-      # side or host-side) is not a valid variable name — a stray inline
-      # comment or other malformed value must never take every container
-      # start down with it.
+      # side) is not a valid variable name — a stray inline comment or other
+      # malformed value must never take every container start down with it.
       if [[ ! "${container_name}" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
         RUN_LOG+=("    env: (skipped — invalid container variable name '${container_name}' in '${entry}')")
         continue
       fi
-      if [[ ! "${host_name}" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
-        RUN_LOG+=("    env: ${container_name} (skipped — invalid host variable name '\${${host_name}}')")
-        continue
-      fi
-      if [[ -n "${!host_name+set}" ]]; then
-        printf '%s=%s\n' "${container_name}" "${!host_name}" >> "${ENV_RUNTIME_FILE}"
-        env_runtime_count=$(( env_runtime_count + 1 ))
-        RUN_LOG+=("    env: ${container_name} (from host \$${host_name})")
+      local resolved_value="" env_source=""
+      if [[ "${value_part}" =~ ^\$\{([A-Za-z_][A-Za-z0-9_]*)\}$ ]]; then
+        # ${NAME} → host env expansion at door time (explicit wrapper)
+        local host_name="${BASH_REMATCH[1]}"
+        if [[ -n "${!host_name+set}" ]]; then
+          resolved_value="${!host_name}"
+          env_source="from host \$${host_name}"
+        else
+          RUN_LOG+=("    env: ${container_name} (skipped — \$${host_name} not set on host)")
+          continue
+        fi
       else
-        RUN_LOG+=("    env: ${container_name} (skipped — \$${host_name} not set on host)")
+        # everything else → literal value straight from the config (v0.34)
+        resolved_value="${value_part}"
+        env_source="literal from config"
       fi
+      printf '%s=%s\n' "${container_name}" "${resolved_value}" >> "${ENV_RUNTIME_FILE}"
+      env_runtime_count=$(( env_runtime_count + 1 ))
+      RUN_LOG+=("    env: ${container_name} (${env_source})")
     done < "${ENV_PASSTHROUGH_FILE}"
   fi
   if (( env_runtime_count > 0 )); then
