@@ -6,7 +6,8 @@ The **living** release document for the `opencode-sandbox` fork.
 release (see AGENTS.md → "Release notes"). When publishing on GitHub: paste
 the newest section into the release body and tag `RELEASE_v<X.Y>-KIDELO`.
 
-Last published GitHub releases: `RELEASE_V0.32-KIDELO` (2026-12-07),
+Last published GitHub releases: `RELEASE_V0.33-KIDELO` (2026-12-07),
+`RELEASE_V0.32-KIDELO` (2026-12-07),
 `RELEASE_V0.28-KIDELO` (2026-12-06),
 `RELEASE_V0.27-KIDELO` (2026-12-06),
 `RELEASE_V0.26-KIDELO` (2026-12-06),
@@ -26,6 +27,32 @@ Last published GitHub releases: `RELEASE_V0.32-KIDELO` (2026-12-07),
 Releases v0.2–v0.6 and v0.12–v0.13 below are local milestones shipped in the
 repo without GitHub release tags. v0.19–v0.22 and v0.10 carry local git tags
 but have no published GitHub release.
+
+---
+
+## v0.33 — env-passthrough template bug: `${…}` values never expanded (removed)
+
+**Highlights**
+
+- **`env-passthrough` values are HOST-VARIABLE NAMES, not shell expressions.** The parser (`derive_door_config()` in `bin/shared` + the rebuild gate in `bin/ocs-rebuild-container`) validates each value against `^[A-Za-z_][A-Za-z0-9_]*$` and forwards `HOST_VAR`'s runtime value into the container — it never performs `${…}` expansion. The template shipped two entries that violated this: `USER_ID: ${USER_ID}` and `GROUP_ID: ${GROUP_ID}`. The `${…}` values fail the name validation, so those two entries were **silently skipped** at every door (`env: USER_ID (skipped — invalid host variable name '${USER_ID}')`) — the `${USER_ID}` literal was never read as a variable. The fix removes both entries from `config/opencode-sandbox-config.yaml` (the DEFAULT template users copy). `env-passthrough` is for host env vars to forward (secrets like `GH_TOKEN`); `USER_ID`/`GROUP_ID` are build-time policy values, not host shell vars, so they never belonged there.
+
+**Upgrade steps**
+
+- Copy the fixed `env-passthrough:` block into any existing project config that still carries the two dead entries (they are harmless no-ops — the parser skips them — but removing them keeps the config honest). No re-bake, no `TEST_API`/`OCS_BASE_API` bump: this is a template-only change with no code or image impact.
+
+**Breaking changes**
+
+- None. The two entries were already dead (skipped at every door). Any project relying on `USER_ID`/`GROUP_ID` reaching the container was never getting them from this channel.
+
+**Verification**
+
+- The template's `env-passthrough:` block now lists only valid host-variable names (`GH_TOKEN: GH_TOKEN` + commented examples); `grep -n '${' config/opencode-sandbox-config.yaml` returns nothing. shellcheck clean.
+
+**Release metadata**
+
+- Tag (published): `RELEASE_V0.33-KIDELO` (2026-12-07)
+- Date: 2026-12-07
+- Commit: `<pending>`
 
 ---
 
@@ -1713,6 +1740,7 @@ install — the container keeps being the only place OpenCode runs.
 
 | Release | Theme | Tag |
 |---|---|---|
+| **v0.33** | **env-passthrough template bug — `${…}` values never expanded (removed)** — `env-passthrough` values are HOST-VARIABLE NAMES (validated `^[A-Za-z_][A-Za-z0-9_]*$`, forwarded by name at start; no `${…}` expansion anywhere in the parser). The template shipped `USER_ID: ${USER_ID}` + `GROUP_ID: ${GROUP_ID}` — both invalid names, so both entries were silently skipped at every door (the `${…}` literal was never read as a variable). Removed from `config/opencode-sandbox-config.yaml` (the DEFAULT template) — `USER_ID`/`GROUP_ID` are build-time policy values, not host shell vars. Template-only fix: no code/image change, no API bump | `RELEASE_V0.33-KIDELO` (published) |
 | **v0.32** | **env-literal config keys + glab/jq baked into ocs-base + codex catalog fix + README simplified** — new `env-literal:` key writes static non-secret env values (`CONTAINER_VAR: VALUE`) directly into the container env, auto-suffixing duplicate keys (`KEY`, `KEY_1`, `KEY_2`, …) via a bash-3.2-safe suffix counter; values are delivered via a per-run `0600` `--env-file` (same channel as `env-passthrough` — never visible in host `ps`/`docker inspect`), parsed identically in both mirrored parsers (`derive_door_config()` + rebuild); `glab` (GitLab CLI) baked into `ocs-base` from the pinned GitLab release `.deb` (1.135.0, sha256-verified + version-guarded; single source `GLAB_VERSION`/`GLAB_SHA256` + `ocs-base-glab` reuse label) — reachable only when `gitlab.com` is whitelisted; `jq` moved into the neutral `ocs-base` apt set; engine-minimal bases (`ocs-pi-minimal`/`ocs-codex-minimal`/`ocs-claude-minimal`) now stamp + check `ocs-<engine>-upstream-api == OCS_BASE_API` (the `*-full` pattern) so a neutral-base bump re-bakes them too — before this fix a cached `ocs-codex-minimal` silently missed the jq bake and case 31 failed on `jq: command not found`; codex catalog fix: `apply_patch_tool_type: "freeform"` omitted from the derived `codex-models.json` (ollama's `/v1/responses` compat rejects `{"type":"custom"}` tools → every turn failed with a generic "high demand" retry error; verified end-to-end against ollama 0.40.21); `OCS_BASE_API` 19→20, `TEST_API` 22→23 (the catalog is COPY'd into codex `-test` images); README restructured from ~900 to ~320 lines (all external anchors preserved) | (published) |
 | **v0.31** | **endpoint pins never baked — /etc/hosts generated at every start** — the `model-endpoint.txt`/`endpoint-pins.txt` artifacts (host-resolved IPs that can change between builds) are no longer `COPY`d into any image (all nine profiles + `Dockerfile.test`); the container's `/etc/hosts` is regenerated by Docker at EVERY start from the per-start `--add-host` flags (`build_run_flags` assembles them from the fresh derivation); the entrypoint reads the pins via the door-time ro-bind and skips cleanly when absent; case 32 reworked (docker exec can't observe the entrypoint's export — the harness forwards `OCS_TEST_*` values host-side and the case cross-checks the baked `ocs-env.txt`); `TEST_API` 21→22 | (unpublished) |
 | **v0.30** | **intranet-endpoints hostnames + config as env vars** — `intranet-endpoints:` entries are now `<ipv4\|hostname>:port` (e.g. `myserver.bylocal.local:3306`): a hostname is resolved HOST-SIDE at derivation (IPv4 only, `resolve_host_ipv4()`) and pinned via `--add-host` (the new `endpoint-pins.txt` artifact → the container's `/etc/hosts`; `agent-dns: deny` stays intact; the firewall allowlist carries the RESOLVED `ipv4:port`; no squid); the entrypoint reads the pins into `no_proxy`/`NO_PROXY`; the config scalars are exported as `OCS_*` env vars (the new `ocs-env.txt` artifact baked into all nine profiles + `Dockerfile.test`, ro-bound live at door time, entrypoint export guard); new test case 32; `TEST_API` 20→21 | (unpublished) |

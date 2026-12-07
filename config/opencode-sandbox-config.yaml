@@ -123,8 +123,6 @@ intranet-endpoints:
 # Both key and value are required: CONTAINER_VAR: HOST_VAR
 env-passthrough:
   GH_TOKEN: GH_TOKEN
-  USER_ID: ${USER_ID}
-  GROUP_ID: ${GROUP_ID}
   # ANTHROPIC_API_KEY: ANTHROPIC_API_KEY
   # OPENAI_API_KEY: OPENAI_API_KEY
   # DB_USER: DB_USER
