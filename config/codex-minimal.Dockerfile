@@ -25,7 +25,9 @@
 #          <- Dockerfile.codex-mini (per-project tail)
 #
 # Rebuilt automatically when OCS_CODEX_BASE_DEPS changes (bump in
-# bin/ocs-rebuild-container) or the host uid:gid changes (the dev user is
+# bin/ocs-rebuild-container), when OCS_BASE_API changes (stamped as the
+# ocs-codex-upstream-api reuse key — a neutral-chain re-bake of ocs-base
+# invalidates this base), or the host uid:gid changes (the dev user is
 # baked in ocs-base with them; the codex tree is chowned with them here).
 # ==========================================================================
 
