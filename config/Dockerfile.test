@@ -17,7 +17,8 @@
 # runtime) for the pi bases, or the
 # opencode CLI for the `ocs-opencode-minimal` default. This profile adds ONLY what the
 # network-analysis suite needs beyond that base: the network-analysis
-# toolbox + `jq` + the reserved harness egress args + the listener.
+# toolbox + the reserved harness egress args + the listener. (`jq` comes
+# from ocs-base now — no re-declaration here.)
 # ==========================================================================
 
 ARG BASE_IMAGE=ocs-opencode-minimal
@@ -53,11 +54,11 @@ ARG HARNESS_HOST_PORT=8766
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
-# --- profile-specific apt (network analysis + jq) --------------------------
-# Network-analysis toolbox — NOT in the base (no jq in ocs-base/ocs-full or the
-# engine bases). Already in the engine base (do NOT re-declare): build-essential, curl,
-#   ca-certificates, git, xdg-utils, gosu, procps, squid, iptables,
-#   iputils-ping, netcat-openbsd, dnsutils, whois.
+# --- profile-specific apt (network analysis) -------------------------------
+# Network-analysis toolbox — NOT in the base (ocs-base/ocs-full or the engine
+# bases carry none of these). Already in the engine base (do NOT re-declare):
+#   build-essential, curl, ca-certificates, git, jq, xdg-utils, gosu, procps,
+#   squid, iptables, iputils-ping, netcat-openbsd, dnsutils, whois.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         net-tools \
@@ -65,7 +66,6 @@ RUN apt-get update \
         mtr-tiny \
         nmap \
         tcpdump \
-        jq \
     && rm -rf /var/lib/apt/lists/*
 
 # --- squid proxy configuration ----------------------------------------------

@@ -111,7 +111,7 @@ fi
 #          configuration point — jsonc_model() in bin/shared). pi/codex/claude:
 #          the pin is the model id resolved from the engine's own config (the
 #          door-time-derived models.json / config.toml / model: key) — see
-#          README "Engine:" sections.
+#          README "Agent engines".
 # TIMEOUT: wall-clock seconds; 0/empty => no limit.
 POLICY_MODEL="$(read_policy model 2>/dev/null || true)"
 DEFAULT_MODEL="$(jsonc_model)" || exit 1

@@ -102,6 +102,7 @@ if [[ -f "${CONFIG_FILE}" ]]; then
   INTRANET_ENDPOINTS="${STAGE_DIR}/intranet-endpoints.txt"
   INTRANET_RAW="${STAGE_DIR}/intranet-raw.txt"
   ENV_PASSTHROUGH="${STAGE_DIR}/env-passthrough.txt"
+  ENV_LITERAL="${STAGE_DIR}/env-literal.txt"
   ENV_STATIC="${STAGE_DIR}/env.txt"
    VOLUME_MOUNTS="${STAGE_DIR}/volume-mounts.txt"
    READ_ONLY_MOUNTS="${STAGE_DIR}/read-only-mounts.txt"
@@ -112,6 +113,7 @@ if [[ -f "${CONFIG_FILE}" ]]; then
    true > "${INTRANET_ENDPOINTS}"
    true > "${INTRANET_RAW}"
    true > "${ENV_PASSTHROUGH}"
+   true > "${ENV_LITERAL}"
    true > "${ENV_STATIC}"
    true > "${VOLUME_MOUNTS}"
    true > "${READ_ONLY_MOUNTS}"
@@ -221,6 +223,17 @@ if [[ -f "${CONFIG_FILE}" ]]; then
       [[ -z "${value}" ]] && continue
       case "${section}" in
         env-passthrough)  echo "${key}=${value}" >> "${ENV_PASSTHROUGH}" ;;
+        env-literal)
+          # Auto-suffix on duplicate keys: SQL_PASSWORD -> SQL_PASSWORD, SQL_PASSWORD_1, SQL_PASSWORD_2, ...
+          # bash 3.2 has no associative arrays, so we count via a suffix variable.
+          suffix_key="${key}"
+          suffix_n=0
+          while grep -q "^${suffix_key}=" "${ENV_LITERAL}" 2>/dev/null; do
+            suffix_n=$((suffix_n + 1))
+            suffix_key="${key}_${suffix_n}"
+          done
+          echo "${suffix_key}=${value}" >> "${ENV_LITERAL}"
+          ;;
         env)              echo "${key}=${value}" >> "${ENV_STATIC}" ;;
         volume-mounts)    echo "${key}=${value}" >> "${VOLUME_MOUNTS}" ;;
         read-only-mounts) echo "${key}=${value}" >> "${READ_ONLY_MOUNTS}" ;;
@@ -757,6 +770,7 @@ JSON
   echo "  Extracted ${_epin_n} endpoint hostname pin(s) into endpoint-pins.txt (--add-host)"
   echo "  Extracted $(wc -l < "${STAGE_DIR}/ocs-env.txt") config env var(s) into ocs-env.txt (OCS_*)"
   echo "  Extracted $(wc -l < "${ENV_PASSTHROUGH}") env var name(s) into env-passthrough.txt"
+  echo "  Extracted $(wc -l < "${ENV_LITERAL}") literal env var(s) into env-literal.txt"
   echo "  Extracted $(wc -l < "${ENV_STATIC}") static env var(s) into env.txt"
   echo "  Extracted $(wc -l < "${VOLUME_MOUNTS}") volume mount(s) into volume-mounts.txt"
   echo "  Extracted $(wc -l < "${READ_ONLY_MOUNTS}") read-only mount(s) into read-only-mounts.txt"
@@ -902,7 +916,17 @@ fi
 # re-bakes it too. The codex/claude chains work the same way
 # (OCS_CODEX_BASE_DEPS / OCS_CLAUDE_BASE_DEPS + the *-full
 # ocs-<engine>-upstream-api stamp).
-OCS_BASE_API="18"
+OCS_BASE_API="20"
+# Single source of the glab (GitLab CLI) bake pinned into ocs-base
+# (config/base.Dockerfile). GLAB_VERSION is the release tag; GLAB_SHA256 is
+# the sha256 of the pinned linux_amd64 .deb fetched from the GitLab generic
+# package registry (the Dockerfile runs `sha256sum -c` against it unless the
+# arg is "none" — the LSP-plugin integrity pattern). Bump BOTH whenever the
+# glab bake changes; they are stamped as the ocs-base-glab reuse key
+# ("<version>:<sha>") so a glab-only change re-bakes ocs-base even when
+# OCS_BASE_API is untouched.
+GLAB_VERSION="1.135.0"
+GLAB_SHA256="e2eba0ce951b1cdf96b7f7b5a81a6048df38f7ee9b62013c771cfbf9c8302a05"
 OPENCODE_BUILD_VERSION="2.4.4"
 # Single source of the pi-bake stack version (stamped as the ocs-pi-deps label
 # and checked in the pi-base reuse keys): the pi CLI + extra plugins baked
@@ -978,7 +1002,7 @@ ensure_base_image() {
   local tag="${1:?base image name is required}"
   local dockerfile="${2:?base Dockerfile path is required}"
   local lsp_sha="${3:-}"
-  local base_uid="" base_gid="" base_api="" base_locale="" base_lsp_sha=""
+  local base_uid="" base_gid="" base_api="" base_locale="" base_lsp_sha="" base_glab=""
   # `|| true`: inspect exits non-zero when the base image does not exist YET —
   # that is exactly the first-build case, not an error. (A bare assignment
   # with a failing command substitution would abort the script under set -e.)
@@ -995,8 +1019,15 @@ ensure_base_image() {
   if [[ "${tag}" == "ocs-opencode-full" ]]; then
     base_lsp_sha="$("${CONTAINER_RUNTIME}" image inspect --format '{{index .Config.Labels "ocs-opencode-full-lsp"}}' "${tag}" 2>/dev/null)" || true
   fi
+  # ocs-base stamps the glab bake version + sha ("<version>:<sha>") as its
+  # reuse key — a glab-only change re-bakes ocs-base even when OCS_BASE_API
+  # is untouched (the glab-bake equivalent of the ocs-opencode-full-lsp key).
+  if [[ "${tag}" == "ocs-base" ]]; then
+    base_glab="$("${CONTAINER_RUNTIME}" image inspect --format '{{index .Config.Labels "ocs-base-glab"}}' "${tag}" 2>/dev/null)" || true
+  fi
   if [[ "${base_uid}" == "${USER_ID}" && "${base_gid}" == "${GROUP_ID}" && "${base_api}" == "${OCS_BASE_API}" && "${base_locale}" == "${HOST_LOCALES}|${HOST_LOCALE_DEFAULT}" ]]; then
-    if [[ "${tag}" != "ocs-opencode-full" || "${base_lsp_sha}" == "${lsp_sha:-none}" ]]; then
+    if [[ "${tag}" != "ocs-opencode-full" || "${base_lsp_sha}" == "${lsp_sha:-none}" ]] \
+       && { [[ "${tag}" != "ocs-base" ]] || [[ "${base_glab}" == "${GLAB_VERSION}:${GLAB_SHA256}" ]]; }; then
       echo "  ✓ Reusing precompiled base image '${tag}' — skipping its shared layers"
       return 0
     fi
@@ -1018,6 +1049,18 @@ ensure_base_image() {
       --label "ocs-opencode-full-lsp=${lsp_sha:-none}"
     )
   fi
+  # ocs-base bakes glab from the pinned GitLab release .deb (config/
+  # base.Dockerfile): pass GLAB_VERSION + GLAB_SHA256 as build args (the
+  # Dockerfile runs `sha256sum -c` unless the sha is "none") and stamp the
+  # reuse key "<version>:<sha>" as the ocs-base-glab label.
+  local _glab_flags=()
+  if [[ "${tag}" == "ocs-base" ]]; then
+    _glab_flags+=(
+      --build-arg "GLAB_VERSION=${GLAB_VERSION}"
+      --build-arg "GLAB_SHA256=${GLAB_SHA256}"
+      --label "ocs-base-glab=${GLAB_VERSION}:${GLAB_SHA256}"
+    )
+  fi
   if "${CONTAINER_RUNTIME}" build \
     --build-arg "USER_ID=${USER_ID}" \
     --build-arg "GROUP_ID=${GROUP_ID}" \
@@ -1025,6 +1068,7 @@ ensure_base_image() {
     --build-arg "OCS_LOCALES=${HOST_LOCALES}" \
     --build-arg "OCS_DEFAULT_LOCALE=${HOST_LOCALE_DEFAULT}" \
     ${_lsp_flags[@]+"${_lsp_flags[@]}"} \
+    ${_glab_flags[@]+"${_glab_flags[@]}"} \
     --label "ocs-base-uid=${USER_ID}" \
     --label "ocs-base-gid=${GROUP_ID}" \
     --label "ocs-base-api=${OCS_BASE_API}" \

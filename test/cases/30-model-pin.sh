@@ -95,8 +95,11 @@ elif [[ -x /opt/ocs/codex/bin/codex ]]; then
   # the seeded catalog must be valid JSON with the required ModelInfo fields
   # (codex 0.174.0 refuses a catalog entry missing slug/display_name/
   # supported_reasoning_levels/shell_type/visibility/supported_in_api/
-  # priority/support_verbosity/default_verbosity/apply_patch_tool_type/
-  # truncation_policy/experimental_supported_tools, or instructions).
+  # priority/support_verbosity/default_verbosity/truncation_policy/
+  # experimental_supported_tools, or instructions; apply_patch_tool_type is
+  # optional and deliberately OMITTED — "freeform" makes codex send the
+  # apply_patch tool as {"type":"custom",…}, which ollama's /v1/responses
+  # compat rejects, failing every turn with a generic "high demand" error).
   CATALOG_REF="$(sed -n 's/^model_catalog_json[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' "${CODEX_CONFIG}" | head -1)"
   [[ -n "${CATALOG_REF}" ]] || fail "codex config.toml lacks the model_catalog_json pin"
   CODEX_MODELS="${CATALOG_REF}"
@@ -108,8 +111,7 @@ models = cat.get("models")
 assert isinstance(models, list) and models, "catalog has no models"
 req = ("slug", "display_name", "supported_reasoning_levels", "shell_type",
        "visibility", "supported_in_api", "priority", "support_verbosity",
-       "default_verbosity", "apply_patch_tool_type", "truncation_policy",
-       "experimental_supported_tools")
+       "default_verbosity", "truncation_policy", "experimental_supported_tools")
 for m in models:
     for k in req:
         assert k in m, "model entry missing required field: " + k

@@ -151,7 +151,14 @@ EP_IP="${SUBNET_BASE%.0}.254"
 # ro-bound /etc/endpoint-pins.txt for no_proxy and skips cleanly when the
 # file is absent (harness containers have no bake anymore). Bump so a cached
 # -test image with the old IP-carrying bakes is never silently reused.
-TEST_API="22"
+# v23 drops apply_patch_tool_type from the staged codex-models.json catalog
+# (freeform makes codex send the apply_patch tool as {"type":"custom",…},
+# which ollama's /v1/responses compat rejects → every turn failed with a
+# generic "high demand" retry error; omission is the only compatible choice —
+# see RELEASE_NOTES v0.32). The catalog is COPY'd into codex -test images, so
+# a cached image with the old freeform entry would still fail case 30's codex
+# branch — bump so the stale bake is re-built.
+TEST_API="23"
 
 # The test image is FROM the project's own engine base (the rebuild script's
 # OCS_TEST_BASE_IMAGE dispatch): pi projects test on ocs-pi-minimal, codex

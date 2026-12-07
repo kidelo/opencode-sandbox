@@ -130,9 +130,9 @@ ENGI=""; [[ "${PROJECT_ENGINE}" != "opencode" ]] && ENGI="1"
 #         top-level "model" pin in config/opencode.jsonc — the SINGLE model
 #         configuration point (jsonc_model() in bin/shared). pi:
 #         the `model:` key is opencode-only — the pin is the model id baked
-#         into the image's models.json (see README "Engine: pi-mini / pi-full").
+#         into the image's models.json (see README "Agent engines").
 #         codex: the pin is the first catalog id in the derived config.toml
-#         (see README "Engine: codex-mini / codex-full"). claude: the pin is
+#         (see README "Agent engines"). claude: the pin is
 #         the `model:` key, falling back to the jsonc pin (claude's
 #         --model passes the id through to the endpoint).
 # NOTE (opencode): in OpenCode 2 the full TUI takes no --model flag — this

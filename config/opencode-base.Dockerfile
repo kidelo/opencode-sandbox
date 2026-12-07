@@ -67,7 +67,6 @@ RUN apt-get update \
         parallel \
         fd-find \
         ripgrep \
-        jq \
         yq \
         xmlstarlet \
         \

@@ -130,6 +130,22 @@ env-passthrough:
   # DB_USER: DB_USER
   # DB_PASSWORD: DB_PASSWORD
 
+# Literal env vars — static values written directly into the container env.
+# Unlike env-passthrough (which forwards HOST env vars at start time), these
+# values live in the config file itself. Use for non-secret constants the agent
+# needs (e.g. a SQL connection string, API endpoint). For secrets, prefer
+# env-passthrough (values stay on the host, never committed).
+# Auto-suffix on duplicate keys: SQL_PASSWORD -> SQL_PASSWORD, SQL_PASSWORD_1,
+# SQL_PASSWORD_2, ... (bash 3.2 has no associative arrays, so the parser counts
+# via a suffix variable).
+env-literal:
+  # Example: SQL connection (non-secret parts)
+  # SQL_HOST: db.internal.example.com
+  # SQL_PORT: 5432
+  # SQL_DB: myapp
+  # SQL_USER: app_user
+  # SQL_PASSWORD: ${SQL_PASSWORD}  # prefer env-passthrough for secrets!
+
 # Capabilities — least privilege, FIXED by design (NOT a config knob): every
 # `docker run` uses `--cap-drop=ALL --cap-add NET_ADMIN --cap-add SETUID --cap-add SETGID --cap-add DAC_OVERRIDE`,
 # assembled by the single source `compute_cap_flags()` in `bin/shared`. The set

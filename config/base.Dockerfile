@@ -52,6 +52,7 @@ RUN apt-get update \
         curl \
         ca-certificates \
         git \
+        jq \
         xdg-utils \
         gosu \
         procps \
@@ -131,5 +132,31 @@ RUN git config --system core.hooksPath /dev/null
 # --- headless xdg-open stub --------------------------------------------------
 RUN printf '#!/bin/sh\nexit 0\n' > /usr/local/bin/xdg-open \
     && chmod +x /usr/local/bin/xdg-open
+
+# --- glab (GitLab CLI) — pinned release .deb, sha256-verified ---------------
+# Version-pinned (1.135.0) like the opencode CLI. The .deb is fetched from
+# the GitLab project's GENERIC PACKAGE registry (stable API path, no apt
+# third-party repo needed — apt.gitlab.com is not reachable from this build
+# host). The sha256 is checked unless GLAB_SHA256 is "none" (mirrors the
+# LSP-plugin pattern). Version-guard via `glab --version`, which prints
+# "glab <version> (<commit>)" — the version is field $2. Single source:
+# GLAB_VERSION + GLAB_SHA256 in bin/ocs-rebuild-container (passed as
+# --build-args and stamped as the ocs-base-glab label; bump them whenever
+# the glab bake changes — the base-API equivalent of TEST_API). The .deb
+# depends only on git (already installed above), so `dpkg -i` needs no
+# dependency resolution.
+ARG GLAB_VERSION=1.135.0
+ARG GLAB_SHA256="none"
+RUN curl -fsSL -o /tmp/glab.deb \
+      "https://gitlab.com/api/v4/projects/gitlab-org%2Fcli/packages/generic/glab/${GLAB_VERSION}/glab_${GLAB_VERSION}_linux_amd64.deb" \
+    && if [ "${GLAB_SHA256}" != "none" ]; then \
+         printf '%s  %s\n' "${GLAB_SHA256}" /tmp/glab.deb | sha256sum -c -; \
+       else \
+         echo "WARNING: GLAB_SHA256 unset — glab installed WITHOUT integrity check (see AGENTS.md)"; \
+       fi \
+    && dpkg -i /tmp/glab.deb \
+    && rm -f /tmp/glab.deb \
+    && glab_ver="$(glab --version | awk '{print $2}')" \
+    && [ "${glab_ver}" = "${GLAB_VERSION}" ]
 
 WORKDIR ${WORKSPACE_DIR}

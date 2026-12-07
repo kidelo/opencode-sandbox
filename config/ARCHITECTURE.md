@@ -72,15 +72,21 @@ not just at build time.
     `requires_openai_auth = false`). The provider id must NOT be `ollama` —
     codex reserves built-in ids and hard-fails overrides.
   - the sibling `codex-models.json` (`{"models": [...]}`): one entry per
-    jsonc catalog model with ALL 13 required `ModelInfo` fields
+    jsonc catalog model with ALL 12 required `ModelInfo` fields
     (`slug`, `display_name`, `description`, `supported_reasoning_levels`,
     `shell_type: "unified_exec"`, `visibility: "list"`, `supported_in_api`,
     `priority`, `support_verbosity`, `default_verbosity`,
-    `apply_patch_tool_type: "freeform"`, `truncation_policy {tokens, 10000}`,
+    `truncation_policy {tokens, 10000}`,
     `experimental_supported_tools: []` — the empty list is REQUIRED by serde,
     the field has no default) + the MANDATORY `base_instructions` (plain
     literal prose; codex errors "missing both base_instructions and
     model_messages.instructions_template" without it) + `context_window`.
+    `apply_patch_tool_type` is deliberately OMITTED — `"freeform"` makes
+    codex send the `apply_patch` tool as `{"type":"custom",…}`, which
+    ollama's `/v1/responses` compat rejects ("Failed to parse tools:
+    Unsupported tool type") → every turn fails with a generic "high demand"
+    retry error; the enum accepts no other value, so omission is the only
+    compatible choice (v0.32).
 - Same door-time derivation: every door re-derives + re-binds BOTH artifacts
   read-only over the IMAGE-BAKE paths (`/opt/ocs/codex/config.toml` +
   `/opt/ocs/codex/models.json`); the entrypoint seeds them into the writable

@@ -850,7 +850,14 @@ for key, entry in models.items():
         "priority": len(catalog_models),
         "support_verbosity": False,
         "default_verbosity": "medium",
-        "apply_patch_tool_type": "freeform",
+        # apply_patch_tool_type deliberately OMITTED: "freeform" makes codex
+        # send the apply_patch tool as {"type":"custom", ...}, which ollama's
+        # /v1/responses compat REJECTS ("Failed to parse tools: Unsupported
+        # tool type") — every turn then fails and codex reports a generic
+        # "high demand" retry error. Omitting the optional field drops the
+        # custom tool from the request entirely; verified end-to-end against
+        # ollama 0.40.21 (full turn completes). The enum accepts no other
+        # value, so omission is the only compatible choice.
         "truncation_policy": {"mode": "tokens", "limit": 10000},
         "experimental_supported_tools": [],
         "context_window": limit.get("context"),
@@ -920,6 +927,7 @@ derive_door_config() {
   local intranet_endpoints="${stage_dir}/intranet-endpoints.txt"
   local intranet_raw="${stage_dir}/intranet-raw.txt"
   local env_passthrough="${stage_dir}/env-passthrough.txt"
+  local env_literal="${stage_dir}/env-literal.txt"
   local env_static="${stage_dir}/env.txt"
   local volume_mounts="${stage_dir}/volume-mounts.txt"
   local read_only_mounts="${stage_dir}/read-only-mounts.txt"
@@ -946,6 +954,7 @@ derive_door_config() {
   : > "${host_ports}"
   : > "${intranet_raw}"
   : > "${env_passthrough}"
+  : > "${env_literal}"
   : > "${env_static}"
   : > "${volume_mounts}"
   : > "${read_only_mounts}"
@@ -1020,6 +1029,17 @@ derive_door_config() {
       [[ -z "${value}" ]] && continue
       case "${section}" in
         env-passthrough)  echo "${key}=${value}" >> "${env_passthrough}" ;;
+        env-literal)
+          # Auto-suffix on duplicate keys: SQL_PASSWORD -> SQL_PASSWORD, SQL_PASSWORD_1, SQL_PASSWORD_2, ...
+          # bash 3.2 has no associative arrays, so we count via a suffix variable.
+          local suffix_key="${key}"
+          local suffix_n=0
+          while grep -q "^${suffix_key}=" "${env_literal}" 2>/dev/null; do
+            suffix_n=$((suffix_n + 1))
+            suffix_key="${key}_${suffix_n}"
+          done
+          echo "${suffix_key}=${value}" >> "${env_literal}"
+          ;;
         env)              echo "${key}=${value}" >> "${env_static}" ;;
         volume-mounts)    echo "${key}=${value}" >> "${volume_mounts}" ;;
         read-only-mounts) echo "${key}=${value}" >> "${read_only_mounts}" ;;
@@ -2006,6 +2026,38 @@ build_run_flags() {
   else
     # No forwarded vars — make sure a stale file from a previous run is gone.
     rm -f -- "${ENV_RUNTIME_FILE}"
+  fi
+
+  # literal env (env-literal.txt — static config values, written into a 0600
+  # --env-file like env-passthrough so the values never show up in the host
+  # `ps`/`docker inspect` output). Values are NON-SECRETS by contract (for
+  # secrets use env-passthrough — host env vars); the channel is the same,
+  # only the source differs (config file vs host env).
+  local ENV_LITERAL_FILE="${OPENCODE_SANDBOX_DIR}/env-literal.txt"
+  local ENV_LITERAL_RUNTIME="${OPENCODE_SANDBOX_DIR}/env-literal.runtime"
+  local env_literal_count=0
+  if [[ -f "${ENV_LITERAL_FILE}" ]]; then
+    : > "${ENV_LITERAL_RUNTIME}"
+    chmod u=rw,go= "${ENV_LITERAL_RUNTIME}"
+    while IFS= read -r assignment || [[ -n "${assignment}" ]]; do
+      [[ -z "${assignment}" ]] && continue
+      # Defense in depth: skip (not crash) a malformed entry (no '=', or an
+      # invalid name) — docker rejects such env-file lines only at container
+      # start, which would take the whole door down.
+      if [[ ! "${assignment}" =~ ^[A-Za-z_][A-Za-z0-9_]*= ]]; then
+        RUN_LOG+=("    env: (skipped — invalid literal entry '${assignment}')")
+        continue
+      fi
+      printf '%s\n' "${assignment}" >> "${ENV_LITERAL_RUNTIME}"
+      env_literal_count=$(( env_literal_count + 1 ))
+      RUN_LOG+=("    env: ${assignment%%=*} (literal)")
+    done < "${ENV_LITERAL_FILE}"
+  fi
+  if (( env_literal_count > 0 )); then
+    RUN_FLAGS+=(--env-file "${ENV_LITERAL_RUNTIME}")
+  else
+    # No literal vars — make sure a stale file from a previous run is gone.
+    rm -f -- "${ENV_LITERAL_RUNTIME}"
   fi
 
   # static env

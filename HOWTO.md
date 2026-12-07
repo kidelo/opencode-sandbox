@@ -168,7 +168,7 @@ ocs plan "draft an implementation plan"              # from inside a project
 
 ### 5d. Security test — `ocs test <name>`
 
-Runs the sandbox security suite in its own one-shot container (no web container needed), which is always removed afterwards. It builds from the reserved `config/Dockerfile.test` profile (a network-analysis image: `nmap`, `tcpdump`, DNS tools, `python3`, `jq`) under its own tag `ocs-<SANDBOX_ID>-test`, so it does **not** touch the project's working image (built from the project's `dockerfile:` profile). The test image is **kept on a pass** (cached for a fast re-run) and **removed on a fail/crash** (plus by `ocs clean` / `ocs kill`):
+Runs the sandbox security suite in its own one-shot container (no web container needed), which is always removed afterwards. It builds from the reserved `config/Dockerfile.test` profile (a network-analysis image layered on the engine base: `nmap`, `tcpdump`, DNS tools, `python3`; `jq` is inherited from `ocs-base`) under its own tag `ocs-<SANDBOX_ID>-test`, so it does **not** touch the project's working image (built from the project's `dockerfile:` profile). The test image is **kept on a pass** (cached for a fast re-run) and **removed on a fail/crash** (plus by `ocs clean` / `ocs kill`):
 
 ```bash
 ocs test my-sandbox
@@ -243,6 +243,10 @@ agent-dns: deny                 # deny (default) = no DNS exfil channel; allow =
 env-passthrough:                # host env → container (values read at start time)
   GH_TOKEN: GH_TOKEN
 
+env-literal:                    # static values written directly into the container
+  SQL_HOST: db.internal.example.com
+  SQL_PORT: 5432
+
 volume-mounts:                  # extra host dirs mounted read-WRITE
   # /cache: "$HOME/.cache/my-project"
 
@@ -271,7 +275,7 @@ sensitive-paths:                # extra workspace sub-paths to pin READ-ONLY (ad
 - **`host-ports`** — for databases/servers on the host machine. **Disabled by default (empty)**; add ports only if needed. Use the hostname `docker.host` (not `localhost`) inside the container.
 - **`intranet-endpoints`** — for on-prem services on other machines. This must include your model endpoint or the agent cannot reach it (see `ocs test` SKIP hint). Entries are `<ipv4|hostname>:port` — hostnames are fine since v0.30: they are resolved HOST-SIDE at derivation (IPv4 only) and pinned via `--add-host` (the `endpoint-pins.txt` artifact → the container's `/etc/hosts`, regenerated at every start since v0.31 — the pins are never baked), so `agent-dns: deny` stays the default even with hostname endpoints; the firewall carries the RESOLVED `ipv4:port`.
 - **`agent-dns`** — `deny` (default) or `allow`. `deny` is the secure path (no DNS exfil/C2 channel); `allow` re-opens the resolver for the agent — only turn this on when the agent must resolve hostnames BEYOND the configured `intranet-endpoints:`/model-endpoint entries (those are resolved host-side and pinned, so they never need `allow`).
-- **`env-passthrough` / `env`** — credentials (via passthrough; passed at start time through a per-run `0600` env file, so they never appear on the `docker run` command line) and non-secret context (via `env`).
+- **`env-passthrough` / `env` / `env-literal`** — credentials (via passthrough; passed at start time through a per-run `0600` env file, so they never appear on the `docker run` command line), non-secret context (via `env`), and static config values written directly into the container (via `env-literal`; e.g. a SQL host/port the agent needs to read).
 - **`volume-mounts` / `read-only-mounts`** — extra host directories mounted into the container (`CONTAINER_DIR: HOST_DIR`), read-write or read-only respectively. The workspace stays the only writable output dir; use `read-only-mounts` for input/reference data.
 - **`sandbox-network-cidr`** — the private range all your sandboxes draw from; each sandbox gets its own `/24` inside it, L2-separated from the others.
 
