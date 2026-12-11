@@ -30,6 +30,28 @@
     "todo": true
   },
 
+  // The community LSP plugin (christensenjairus/opencode-v2-lsp-support),
+  // baked into ocs-opencode-full at /opt/ocs/opencode-v2-lsp-support/:
+  // registers the V1-style `lsp` tool (documentSymbol, hover, references,
+  // …) and appends post-edit diagnostics. Only the `full` profile carries
+  // the bake; the minimal image has no plugin at that path — verified:
+  // opencode 2.4.4 starts cleanly with an unresolvable plugins entry, so
+  // the wiring is safe for every profile.
+  "plugins": ["file:///opt/ocs/opencode-v2-lsp-support"],
+
+  // The plugin reads this V1-shaped `lsp` map itself (OpenCode V2 ships no
+  // runtime `lsp:` config — a bare block is ignored without the plugin).
+  // `pyright` is the plugin's builtin server id; the command + extensions
+  // make the wiring explicit. pyright-langserver comes from the npm pyright
+  // package baked into ocs-opencode-full (the pip pyright wrapper in ocs-full
+  // only downloads a Node runtime on first use — impossible offline).
+  "lsp": {
+    "pyright": {
+      "command": ["pyright-langserver", "--stdio"],
+      "extensions": [".py", ".pyi"]
+    }
+  },
+
   // Only the ollama provider may load — no other provider/model can be used.
   // (V2 normalizes the V1 `enabled_providers` provider filter in memory.)
   "enabled_providers": ["ollama"],

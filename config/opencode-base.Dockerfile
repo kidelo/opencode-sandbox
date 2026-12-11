@@ -216,6 +216,13 @@ RUN python -m pip install --no-cache-dir --upgrade pip setuptools wheel \
         aiohttp \
         websockets \
         \
+        # MCP — Model Context Protocol + auth (v0.35: mcp SDK, FastMCP
+        # servers/clients, OAuth 2.0/OIDC via Authlib, JWT via PyJWT)
+        mcp \
+        fastmcp \
+        authlib \
+        pyjwt \
+        \
         # HTML / XML / SCRAPING
         beautifulsoup4 \
         lxml \

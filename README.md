@@ -157,7 +157,9 @@ A project picks its engine via the `dockerfile:` config key:
 - **All engines talk only to your local ollama endpoint** (no auth, no login). pi/codex/claude run offline; opencode additionally denies `webfetch`/`websearch` and all egress is firewall-gated anyway.
 - **pi projects** keep their persistent state in the workspace's `pi-agent/` dir (seeded on first run, then yours to edit); opencode projects use the standard state mount.
 - The pi engine bakes in useful extensions (pi-lens LSP, context-mode, pi-better-edit, ponytail, rpiv-todo, rpiv-ask-user-question, pi-goal-x); extra extensions go into `pi-plugins:` (baked at build time).
+- The **`opencode-full` profile** additionally bakes the community LSP plugin + the pyright reference server, and the shared `config/opencode.jsonc` template wires both in (`plugins:` + `lsp:` block) — `full` projects get the `lsp` tool (documentSymbol/hover/references/…) and post-edit diagnostics out of the box; `minimal` projects carry no plugin (the config's `plugins:` entry is ignored when the path is absent — verified: opencode starts cleanly).
 - Every engine inherits the same hardening: same firewall, limits, read-only rootfs, and `ocs test` suite.
+- The **`full` profile's Python toolchain** also carries an MCP/auth stack for building and testing MCP servers inside sandboxes: `mcp` (official SDK), `fastmcp` (Pythonic servers/clients), `authlib` (OAuth 2.0/OIDC) and `pyjwt` (JWT) — engine-neutral, inherited by every `*-full` chain (pi/codex/claude too).
 
 ## Configuration
 
@@ -181,7 +183,7 @@ intranet-endpoints:              # <ipv4|hostname>:port — hostnames resolved h
 agent-dns: deny                  # deny (default) | allow — see Network isolation
 
 env-passthrough:                 # host env vars forwarded at start (for secrets)
-  ANTHROPIC_API_KEY: ANTHROPIC_API_KEY
+  ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}   # ${…} = host env expansion (v0.34)
 
 env-literal:                     # static values written directly into the container
   SQL_HOST: db.internal.example.com
@@ -213,7 +215,7 @@ Key details (all validated at `ocs rebuild` with a clear error on a bad value):
 
 - **`http-domain-whitelist`** — empty by default (least privilege); a leading dot matches subdomains. Empty list = no squid, firewall-only egress.
 - **`host-ports` / `intranet-endpoints`** — direct connections bypassing the proxy; the host is reachable via `docker.host` (not `localhost`). Endpoint hostnames are resolved host-side and pinned via `--add-host` (no container DNS needed).
-- **`env-passthrough`** — secrets: read from the host shell at start time, passed via a per-run `0600` env file (never visible in the host `ps`/`docker inspect`).
+- **`env-passthrough`** — secrets: `KEY: ${HOST_VAR}` expands the host env var at door time (v0.34 — the explicit `${…}` wrapper; a bare value is ALWAYS a literal string). Values are passed via a per-run `0600` env file (never visible in the host `ps`/`docker inspect`).
 - **`env-literal`** — static non-secret values written literally into the container env (e.g. a SQL host/port). Delivered through the same `0600` env-file channel; duplicate keys auto-suffix (`KEY`, `KEY_1`, `KEY_2`, …).
 - **`volume-mounts` / `read-only-mounts`** — extra host dirs; `$VAR` in host paths is expanded from the host environment. The workspace stays the single writable dir.
 - **`model:` endpoint + catalog** live in `config/opencode.jsonc` — the single source for all engines. The endpoint host may be an IPv4 literal or a hostname (resolved host-side, pinned via `--add-host`); its host:port is auto-allowed through the firewall.

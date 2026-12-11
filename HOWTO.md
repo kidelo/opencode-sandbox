@@ -240,8 +240,9 @@ intranet-endpoints:             # <ipv4|hostname>:port services reachable direct
 
 agent-dns: deny                 # deny (default) = no DNS exfil channel; allow = agent may resolve hostnames
 
-env-passthrough:                # host env → container (values read at start time)
-  GH_TOKEN: GH_TOKEN
+env-passthrough:                # host env → container (v0.34 — two forms)
+  GH_TOKEN: ${GH_TOKEN}         # ${…} = host env expansion at door time
+  # DEBUG_LEVEL: 3              # bare value = literal (non-secret constants)
 
 env-literal:                    # static values written directly into the container
   SQL_HOST: db.internal.example.com
@@ -275,11 +276,13 @@ sensitive-paths:                # extra workspace sub-paths to pin READ-ONLY (ad
 - **`host-ports`** — for databases/servers on the host machine. **Disabled by default (empty)**; add ports only if needed. Use the hostname `docker.host` (not `localhost`) inside the container.
 - **`intranet-endpoints`** — for on-prem services on other machines. This must include your model endpoint or the agent cannot reach it (see `ocs test` SKIP hint). Entries are `<ipv4|hostname>:port` — hostnames are fine since v0.30: they are resolved HOST-SIDE at derivation (IPv4 only) and pinned via `--add-host` (the `endpoint-pins.txt` artifact → the container's `/etc/hosts`, regenerated at every start since v0.31 — the pins are never baked), so `agent-dns: deny` stays the default even with hostname endpoints; the firewall carries the RESOLVED `ipv4:port`.
 - **`agent-dns`** — `deny` (default) or `allow`. `deny` is the secure path (no DNS exfil/C2 channel); `allow` re-opens the resolver for the agent — only turn this on when the agent must resolve hostnames BEYOND the configured `intranet-endpoints:`/model-endpoint entries (those are resolved host-side and pinned, so they never need `allow`).
-- **`env-passthrough` / `env` / `env-literal`** — credentials (via passthrough; passed at start time through a per-run `0600` env file, so they never appear on the `docker run` command line), non-secret context (via `env`), and static config values written directly into the container (via `env-literal`; e.g. a SQL host/port the agent needs to read).
+- **`env-passthrough` / `env` / `env-literal`** — credentials (via passthrough: `KEY: ${HOST_VAR}` expands the host env var at door time — v0.34; a bare value is a literal string; passed through a per-run `0600` env file, so they never appear on the `docker run` command line), non-secret context (via `env`), and static config values written directly into the container (via `env-literal`; e.g. a SQL host/port the agent needs to read).
 - **`volume-mounts` / `read-only-mounts`** — extra host directories mounted into the container (`CONTAINER_DIR: HOST_DIR`), read-write or read-only respectively. The workspace stays the only writable output dir; use `read-only-mounts` for input/reference data.
 - **`sandbox-network-cidr`** — the private range all your sandboxes draw from; each sandbox gets its own `/24` inside it, L2-separated from the others.
 
-`config/opencode.jsonc` sets the model, provider (`baseURL` of your Ollama server) and OpenCode permissions (`webfetch` / `websearch` denied by default). Change it if you point at a different model.
+`config/opencode.jsonc` sets the model, provider (`baseURL` of your Ollama server) and OpenCode permissions (`webfetch` / `websearch` denied by default). It also carries the LSP wiring for the `full` profile (`plugins:` + `lsp:` block — see below). Change it if you point at a different model.
+
+**LSP for `full` projects (v0.35).** The template's `plugins:` entry (`"file:///opt/ocs/opencode-v2-lsp-support"`) + `lsp:` block (pyright) register the community LSP plugin: `full` projects get the `lsp` tool (`documentSymbol`, hover, references, …) and post-edit diagnostics. `minimal` projects carry no plugin at that path — the entry is ignored and opencode starts cleanly (verified). The reference server is `pyright-langserver` (npm `pyright` package baked into `ocs-opencode-full`).
 
 **How the model pin works (and how to verify it).** The file is mounted **read-only** at `/etc/opencode/opencode.jsonc` and `OPENCODE_CONFIG` is pointed at it — OpenCode reads it on every start (CLI and server alike). Three keys do the pinning, verified working on OpenCode 2.4.4:
 
@@ -288,6 +291,8 @@ sensitive-paths:                # extra workspace sub-paths to pin READ-ONLY (ad
 - the model's `limit.context` / `limit.output` — the values the TUI context meter and compaction read.
 
 The V1-shaped (`provider`/`npm`/`options`/`permission`) and the V2-shaped (`providers`/`package`/`settings`/`permissions`) config both parse and pin correctly on 2.4.4 — the live schema (`https://opencode.ai/config.json`) accepts both; the installed binary is the source of truth.
+
+**Python MCP/auth stack (full profiles).** The `ocs-full` toolchain (inherited by every `*-full` chain) carries `mcp` (official SDK), `fastmcp` (Pythonic servers/clients), `authlib` (OAuth 2.0/OIDC) and `pyjwt` (JWT) — enough to build and test MCP servers with OAuth-secured auth inside sandboxes, fully offline.
 
 Quick checks (with a door running, or a one-shot container):
 

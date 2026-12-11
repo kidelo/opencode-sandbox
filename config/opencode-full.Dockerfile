@@ -44,6 +44,27 @@ RUN curl -fsSL https://opencode.ai/v2/install | bash -s -- --no-modify-path --ve
     && opencode_ver="$(opencode --version)" \
     && [ "${opencode_ver#opencode v}" = "${OPENCODE_BUILD_VERSION}" ]
 
+# --- pyright reference server (npm) -------------------------------------------
+# The pip `pyright` package (in ocs-full) is only a WRAPPER: its
+# `pyright-langserver` is `pyright-python-langserver`, which shells out to a
+# Node.js runtime it downloads on first use — impossible offline (the proxy
+# 403s the download) and pointless here. The npm `pyright` package ships a
+# real `pyright-langserver` binary that runs WITHOUT a Node launch, which is
+# what the LSP plugin actually needs (verified: the pip wrapper exits 1 with
+# "server exited (1)" in a container; the npm package works). Same pin as the
+# pi base's bake (pyright@1.1.414). npm comes from the pinned Node tarball,
+# baked here — NOT in ocs-base/ocs-full (those stay engine-neutral; only the
+# opencode chain needs it).
+ARG NODE_VERSION="v24.22.3"
+RUN set -e ; \
+    NODE_DIST="node-${NODE_VERSION}-linux-x64.tar.gz" ; \
+    curl -fsSL "https://nodejs.org/dist/${NODE_VERSION}/${NODE_DIST}" \
+    | tar -xzf - -C /usr/local --strip-components=1 \
+    && chmod +x /usr/local/bin/node /usr/local/bin/npm /usr/local/bin/npx \
+    && rm -f /usr/local/bin/pyright /usr/local/bin/pyright-langserver \
+    && npm install -g --ignore-scripts pyright@1.1.414 \
+    && rm -rf /var/cache/apt/archives/*
+
 # --- community LSP plugin (opencode-specific, SHA-checked) -------------------
 # Build arg: SHA256 of the pinned plugin tarball ("none" = skip the integrity
 # check — see AGENTS.md "OpenCode LSP/Plugin").
