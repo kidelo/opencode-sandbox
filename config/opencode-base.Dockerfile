@@ -223,6 +223,14 @@ RUN python -m pip install --no-cache-dir --upgrade pip setuptools wheel \
         authlib \
         pyjwt \
         \
+        # Professional dev toolchain (v0.36: tests/coverage/lint/format/
+        # types/property-testing — the 2026 standard Python stack)
+        pytest \
+        pytest-cov \
+        ruff \
+        mypy \
+        hypothesis \
+        \
         # HTML / XML / SCRAPING
         beautifulsoup4 \
         lxml \

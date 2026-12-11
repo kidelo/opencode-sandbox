@@ -32,6 +32,33 @@ but have no published GitHub release.
 
 ---
 
+## v0.36 — professional dev toolchain in ocs-full (pytest + ruff + mypy + hypothesis)
+
+**Highlights**
+
+- **The 2026-standard Python dev toolchain is now baked into `ocs-full`** (engine-neutral — inherited by every `*-full` chain): `pytest` 9.2.0 (tests), `pytest-cov` 7.1.0 (coverage), `ruff` 0.17.7 (lint + format — the Rust-based standard that replaces flake8/black/isort in one), `mypy` 2.4.1 (static type checking) and `hypothesis` 6.173.0 (property-based testing). Together with the v0.35 MCP/auth stack (`mcp`/`fastmcp`/`authlib`/`pyjwt`) this covers the professional development loop inside sandboxes: write, lint, type-check, test, measure — all offline.
+- `OCS_BASE_API` 21→22 (the `ocs-full` pip stack changed → every full chain re-bakes).
+
+**Upgrade steps**
+
+- `ocs rebuild <project>` on any `full`-profile project (re-bakes `ocs-full` + the engine full base + the tail). The new tools are then available as `pytest`/`pytest-cov`/`ruff`/`mypy`/`hypothesis` inside the container.
+
+**Breaking changes**
+
+- None — purely additive (new pip packages).
+
+**Verification**
+
+- PyPI-verified pins (all Python ≥3.11; the image runs 3.13): pytest 9.2.0, pytest-cov 7.1.0, ruff 0.17.7, mypy 2.4.1, hypothesis 6.173.0. shellcheck clean.
+
+**Release metadata**
+
+- Tag (unpublished): —
+- Date: 2026-12-11
+- Commit: —
+
+---
+
 ## v0.34 — env-passthrough mixed modes: `${…}` expansion + literal values
 
 **Highlights**
@@ -1803,6 +1830,7 @@ install — the container keeps being the only place OpenCode runs.
 
 | Release | Theme | Tag |
 |---|---|---|
+| **v0.36** | **professional dev toolchain in ocs-full** — the 2026-standard Python stack baked into the neutral `ocs-full` pip stack (every `*-full` chain inherits it): `pytest` 9.2.0 + `pytest-cov` 7.1.0 (tests + coverage), `ruff` 0.17.7 (lint + format), `mypy` 2.4.1 (type checking), `hypothesis` 6.173.0 (property-based testing); complements the v0.35 MCP/auth stack (`mcp`/`fastmcp`/`authlib`/`pyjwt`) — the professional dev loop (write/lint/type/test/measure) fully offline; `OCS_BASE_API` 21→22 | (unpublished) |
 | **v0.35** | **LSP plugin wiring + MCP/auth libraries in ocs-full** — `config/opencode.jsonc` template wires the community LSP plugin (`plugins: ["file:///opt/ocs/opencode-v2-lsp-support"]` + `lsp:` block with pyright) — `full` projects get the `lsp` tool + post-edit diagnostics out of the box; `minimal` profiles tolerate the absent path (verified: opencode starts cleanly). `ocs-opencode-full` bakes the **npm `pyright@1.1.414`** reference server (real `pyright-langserver` binary; the pip `pyright` wrapper in ocs-full needs a Node runtime it downloads on first use — impossible offline, verified "server exited (1)") + the pinned Node v24.22.3 tarball (engine-specific: NOT in the neutral bases). MCP stack in the `ocs-full` pip stack: `mcp` 2.3.0 + `fastmcp` 4.2.8 + `authlib` 1.9.11 + `pyjwt` 2.15.1; `OCS_BASE_API` 20→21; verified live (lspwire door test: documentSymbol returns real symbols; `import mcp, fastmcp, authlib, jwt` ok) | `RELEASE_V0.35-KIDELO` (published) |
 | **v0.34** | **env-passthrough mixed modes — `${…}` expansion + literal values** — `KEY: ${NAME}` expands the host env var at door time; `KEY: VALUE` is ALWAYS a literal (bare names like `GH_TOKEN: GH_TOKEN` now pass the literal string — intentional, documented); template switched to `${GH_TOKEN}` syntax; per-run `0600` `--env-file` delivery, parsed identically in both mirrored parsers; `env-literal:` unchanged | `RELEASE_V0.34-KIDELO` (published) |
 | **v0.33** | **env-passthrough template bug — `${…}` values never expanded (removed)** — `env-passthrough` values are HOST-VARIABLE NAMES (validated `^[A-Za-z_][A-Za-z0-9_]*$`, forwarded by name at start; no `${…}` expansion anywhere in the parser). The template shipped `USER_ID: ${USER_ID}` + `GROUP_ID: ${GROUP_ID}` — both invalid names, so both entries were silently skipped at every door (the `${…}` literal was never read as a variable). Removed from `config/opencode-sandbox-config.yaml` (the DEFAULT template) — `USER_ID`/`GROUP_ID` are build-time policy values, not host shell vars. Template-only fix: no code/image change, no API bump | `RELEASE_V0.33-KIDELO` (published) |

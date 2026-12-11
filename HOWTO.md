@@ -292,7 +292,7 @@ sensitive-paths:                # extra workspace sub-paths to pin READ-ONLY (ad
 
 The V1-shaped (`provider`/`npm`/`options`/`permission`) and the V2-shaped (`providers`/`package`/`settings`/`permissions`) config both parse and pin correctly on 2.4.4 — the live schema (`https://opencode.ai/config.json`) accepts both; the installed binary is the source of truth.
 
-**Python MCP/auth stack (full profiles).** The `ocs-full` toolchain (inherited by every `*-full` chain) carries `mcp` (official SDK), `fastmcp` (Pythonic servers/clients), `authlib` (OAuth 2.0/OIDC) and `pyjwt` (JWT) — enough to build and test MCP servers with OAuth-secured auth inside sandboxes, fully offline.
+**Python MCP/auth + dev toolchain (full profiles).** The `ocs-full` toolchain (inherited by every `*-full` chain) carries the MCP/auth stack — `mcp` (official SDK), `fastmcp` (Pythonic servers/clients), `authlib` (OAuth 2.0/OIDC) and `pyjwt` (JWT) — and the 2026-standard dev toolchain — `pytest` + `pytest-cov` (tests + coverage), `ruff` (lint + format), `mypy` (type checking) and `hypothesis` (property-based testing) — enough to build and test professional Python software (MCP servers with OAuth-secured auth, tested + linted + typed) inside sandboxes, fully offline.
 
 Quick checks (with a door running, or a one-shot container):
 
