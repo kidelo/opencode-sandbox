@@ -6,7 +6,9 @@ The **living** release document for the `opencode-sandbox` fork.
 release (see AGENTS.md → "Release notes"). When publishing on GitHub: paste
 the newest section into the release body and tag `RELEASE_v<X.Y>-KIDELO`.
 
-Last published GitHub releases: `RELEASE_V0.33-KIDELO` (2026-12-07),
+Last published GitHub releases: `RELEASE_V0.35-KIDELO` (2026-12-11),
+`RELEASE_V0.34-KIDELO` (2026-12-11),
+`RELEASE_V0.33-KIDELO` (2026-12-07),
 `RELEASE_V0.32-KIDELO` (2026-12-07),
 `RELEASE_V0.28-KIDELO` (2026-12-06),
 `RELEASE_V0.27-KIDELO` (2026-12-06),
@@ -27,6 +29,67 @@ Last published GitHub releases: `RELEASE_V0.33-KIDELO` (2026-12-07),
 Releases v0.2–v0.6 and v0.12–v0.13 below are local milestones shipped in the
 repo without GitHub release tags. v0.19–v0.22 and v0.10 carry local git tags
 but have no published GitHub release.
+
+---
+
+## v0.34 — env-passthrough mixed modes: `${…}` expansion + literal values
+
+**Highlights**
+
+- **`env-passthrough` now supports two value forms** (resolved at door time):
+  - `KEY: ${NAME}` — **host env expansion** (explicit wrapper; the value is read from the host shell at container start, never committed).
+  - `KEY: VALUE` — **literal value** (always direct from config; use for non-secret constants like `DEBUG_LEVEL: 3`).
+- The classic bare-name form (`KEY: NAME`) is no longer supported — always use `${…}` for host env lookups to avoid ambiguity. The template (`config/opencode-sandbox-config.yaml`) switched to the new `${GH_TOKEN}` syntax.
+- Backwards compatibility: existing configs with bare names (e.g. `GH_TOKEN: GH_TOKEN`) now treat `GH_TOKEN` as a **literal string**, not a host env lookup — this is intentional and documented. Projects that want host env expansion must use the explicit `${…}` wrapper.
+- `env-literal:` is unchanged (static values written directly into the container env).
+- Values are delivered via a per-run `0600` `--env-file` (same channel as `env-literal` — never visible in host `ps`/`docker inspect`), parsed identically in both mirrored parsers (`derive_door_config()` + rebuild).
+
+**Upgrade steps**
+
+- Existing `env-passthrough:` entries with bare names (`GH_TOKEN: GH_TOKEN`) now pass the literal string `GH_TOKEN` — if you relied on host env expansion, wrap the value in `${…}`: `GH_TOKEN: ${GH_TOKEN}`.
+
+**Breaking changes**
+
+- `env-passthrough` values are no longer host env var names — `${…}` is the explicit wrapper. This is a breaking change for configs that relied on the bare-name form.
+
+**Verification**
+
+- `build_run_flags` with testenv34 sandbox shows correct expansion for `${GH_TOKEN}` and `${USER_ID}`, and literal passthrough for numeric/string values. shellcheck clean.
+
+**Release metadata**
+
+- Tag (published): `RELEASE_V0.34-KIDELO` (2026-12-11)
+- Date: 2026-12-07
+- Commit: `7218a4b`
+
+---
+
+## v0.35 — LSP plugin wiring + MCP/auth libraries in ocs-full
+
+**Highlights**
+
+- **LSP plugin wired into `config/opencode.jsonc`** (the single template): `"plugins": ["file:///opt/ocs/opencode-v2-lsp-support"]` + a V1-shaped `lsp:` block (`pyright`, command `["pyright-langserver", "--stdio"]`, extensions `.py`/`.pyi`). Only the `full` profile carries the bake; the minimal image has no plugin at that path — verified: opencode 2.4.4 starts cleanly with an unresolvable `plugins:` entry, so the wiring is safe for every profile.
+- **pyright reference server (npm) baked into `ocs-opencode-full`:** the pip `pyright` package (in `ocs-full`) is only a wrapper (`pyright-python-langserver` shells out to a Node runtime it downloads on first use — impossible offline; verified: exits 1 with "server exited (1)"). `config/opencode-full.Dockerfile` now bakes the **npm `pyright@1.1.414`** package (real `pyright-langserver` binary, no Node launch) plus the pinned Node.js runtime (`v24.22.3` tarball — the same Node the pi bases bake; NOT in the neutral `ocs-base`/`ocs-full`, which stay engine-neutral).
+- **MCP/auth libraries in `ocs-full` pip stack:** `mcp` 2.3.0 (official SDK), `fastmcp` 4.2.8 (Pythonic servers/clients), `authlib` 1.9.11 (OAuth 2.0/OIDC), `pyjwt` 2.15.1 (JWT) — engine-neutral, inherited by every full chain.
+- `OCS_BASE_API` 20→21 (the `ocs-full` pip stack + the `ocs-opencode-full` bake changed).
+
+**Upgrade steps**
+
+- None — the changes are additive (new libraries, new plugin wiring). Existing `full`-profile projects get the LSP tool + MCP stack on the next `ocs rebuild`/door run.
+
+**Breaking changes**
+
+- None. The `plugins:` entry is ignored when the path is absent (minimal profiles).
+
+**Verification**
+
+- Real door test (lspwire sandbox, full profile, ollama at 192.168.0.139:11434, 2026-12-11): `ocs run lspwire` → the agent invoked the `lsp` tool `documentSymbol` on a `.py` file and got real symbols back (function `add` + parameters with line/column positions); `python -c 'import mcp, fastmcp, authlib, jwt'` succeeds in the image (mcp 2.3.0, fastmcp 4.2.8, authlib 1.9.11, PyJWT 2.15.1). shellcheck clean.
+
+**Release metadata**
+
+- Tag (published): `RELEASE_V0.35-KIDELO` (2026-12-11)
+- Date: 2026-12-11
+- Commit: `53c8893`
 
 ---
 
@@ -1740,6 +1803,8 @@ install — the container keeps being the only place OpenCode runs.
 
 | Release | Theme | Tag |
 |---|---|---|
+| **v0.35** | **LSP plugin wiring + MCP/auth libraries in ocs-full** — `config/opencode.jsonc` template wires the community LSP plugin (`plugins: ["file:///opt/ocs/opencode-v2-lsp-support"]` + `lsp:` block with pyright) — `full` projects get the `lsp` tool + post-edit diagnostics out of the box; `minimal` profiles tolerate the absent path (verified: opencode starts cleanly). `ocs-opencode-full` bakes the **npm `pyright@1.1.414`** reference server (real `pyright-langserver` binary; the pip `pyright` wrapper in ocs-full needs a Node runtime it downloads on first use — impossible offline, verified "server exited (1)") + the pinned Node v24.22.3 tarball (engine-specific: NOT in the neutral bases). MCP stack in the `ocs-full` pip stack: `mcp` 2.3.0 + `fastmcp` 4.2.8 + `authlib` 1.9.11 + `pyjwt` 2.15.1; `OCS_BASE_API` 20→21; verified live (lspwire door test: documentSymbol returns real symbols; `import mcp, fastmcp, authlib, jwt` ok) | `RELEASE_V0.35-KIDELO` (published) |
+| **v0.34** | **env-passthrough mixed modes — `${…}` expansion + literal values** — `KEY: ${NAME}` expands the host env var at door time; `KEY: VALUE` is ALWAYS a literal (bare names like `GH_TOKEN: GH_TOKEN` now pass the literal string — intentional, documented); template switched to `${GH_TOKEN}` syntax; per-run `0600` `--env-file` delivery, parsed identically in both mirrored parsers; `env-literal:` unchanged | `RELEASE_V0.34-KIDELO` (published) |
 | **v0.33** | **env-passthrough template bug — `${…}` values never expanded (removed)** — `env-passthrough` values are HOST-VARIABLE NAMES (validated `^[A-Za-z_][A-Za-z0-9_]*$`, forwarded by name at start; no `${…}` expansion anywhere in the parser). The template shipped `USER_ID: ${USER_ID}` + `GROUP_ID: ${GROUP_ID}` — both invalid names, so both entries were silently skipped at every door (the `${…}` literal was never read as a variable). Removed from `config/opencode-sandbox-config.yaml` (the DEFAULT template) — `USER_ID`/`GROUP_ID` are build-time policy values, not host shell vars. Template-only fix: no code/image change, no API bump | `RELEASE_V0.33-KIDELO` (published) |
 | **v0.32** | **env-literal config keys + glab/jq baked into ocs-base + codex catalog fix + README simplified** — new `env-literal:` key writes static non-secret env values (`CONTAINER_VAR: VALUE`) directly into the container env, auto-suffixing duplicate keys (`KEY`, `KEY_1`, `KEY_2`, …) via a bash-3.2-safe suffix counter; values are delivered via a per-run `0600` `--env-file` (same channel as `env-passthrough` — never visible in host `ps`/`docker inspect`), parsed identically in both mirrored parsers (`derive_door_config()` + rebuild); `glab` (GitLab CLI) baked into `ocs-base` from the pinned GitLab release `.deb` (1.135.0, sha256-verified + version-guarded; single source `GLAB_VERSION`/`GLAB_SHA256` + `ocs-base-glab` reuse label) — reachable only when `gitlab.com` is whitelisted; `jq` moved into the neutral `ocs-base` apt set; engine-minimal bases (`ocs-pi-minimal`/`ocs-codex-minimal`/`ocs-claude-minimal`) now stamp + check `ocs-<engine>-upstream-api == OCS_BASE_API` (the `*-full` pattern) so a neutral-base bump re-bakes them too — before this fix a cached `ocs-codex-minimal` silently missed the jq bake and case 31 failed on `jq: command not found`; codex catalog fix: `apply_patch_tool_type: "freeform"` omitted from the derived `codex-models.json` (ollama's `/v1/responses` compat rejects `{"type":"custom"}` tools → every turn failed with a generic "high demand" retry error; verified end-to-end against ollama 0.40.21); `OCS_BASE_API` 19→20, `TEST_API` 22→23 (the catalog is COPY'd into codex `-test` images); README restructured from ~900 to ~320 lines (all external anchors preserved) | (published) |
 | **v0.31** | **endpoint pins never baked — /etc/hosts generated at every start** — the `model-endpoint.txt`/`endpoint-pins.txt` artifacts (host-resolved IPs that can change between builds) are no longer `COPY`d into any image (all nine profiles + `Dockerfile.test`); the container's `/etc/hosts` is regenerated by Docker at EVERY start from the per-start `--add-host` flags (`build_run_flags` assembles them from the fresh derivation); the entrypoint reads the pins via the door-time ro-bind and skips cleanly when absent; case 32 reworked (docker exec can't observe the entrypoint's export — the harness forwards `OCS_TEST_*` values host-side and the case cross-checks the baked `ocs-env.txt`); `TEST_API` 21→22 | (unpublished) |
