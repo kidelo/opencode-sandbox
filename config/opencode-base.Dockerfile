@@ -43,8 +43,13 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 #   libreoffice*, pandoc, imagemagick, exiftool, …  — heavy native document tools
 #   gdal-bin, libgdal-dev, proj-bin, libproj-dev, … — geospatial + HPC stack
 #   tshark, wireshark-common — clashes with the firewall
-#   torch, tensorflow, jax, transformers, cuda-* — GPU / DL stack
-#   opencv* — not needed for this sandbox
+#   tensorflow, jax, cuda-* — GPU / DL stack
+#   torch is installed CPU-ONLY (from the official CPU wheel index — see the
+#   TORCH CPU PRE-INSTALL layer below; docling needs it, and the PyPI Linux
+#   torch wheel would drag the full CUDA stack). transformers rides in as a
+#   docling-ibm-models dependency (CUDA-free).
+#   opencv* — not needed directly (opencv-python-headless rides in via
+#   docling-ibm-models / rapidocr)
 
 # ============================================================================
 # OS PACKAGES — the full dev toolchain (precompiled, shared, uid-agnostic)
@@ -152,8 +157,26 @@ RUN if [ -x /usr/bin/fdfind ]; then \
     fi
 
 # ============================================================================
+# TORCH CPU PRE-INSTALL — docling requirement, CUDA-free by construction
+# ============================================================================
+# docling (via docling-ibm-models) requires torch>=2.2.2,<3.0 + torchvision.
+# The PyPI Linux torch wheel drags the FULL CUDA stack (cuda-toolkit,
+# nvidia-cudnn-cu13 ~500 MB, nvidia-nccl-cu13 ~200 MB, …) — hundreds of MB of
+# dead weight in a CPU sandbox. Pre-installing the +cpu wheels from the
+# official PyTorch CPU wheel index BEFORE the main pip layer makes docling's
+# dependency resolution see torch already satisfied (2.15.0+cpu satisfies
+# <3.0,>=2.2.2), so pip never pulls the CUDA wheels. The CUDA guard layer
+# after the main install fails the build if any nvidia-*/cuda-* package ever
+# lands anyway. Version-free by the repo's pinning policy (tracks latest).
+RUN python -m pip install --no-cache-dir --upgrade pip \
+    && python -m pip install --no-cache-dir torch torchvision \
+        --index-url https://download.pytorch.org/whl/cpu \
+    && python -c "import torch; assert '+cpu' in torch.__version__, torch.__version__; print('torch CPU ok:', torch.__version__)"
+
+# ============================================================================
 # PYTHON PACKAGES — data + office + PDF + HTML + OCR + ML (precompiled)
-# Intentionally NO: torch/tf/jax/… GPU stack; xgboost; pyxlsb
+# Intentionally NO: tf/jax GPU stack; xgboost; pyxlsb
+# (torch IS here — CPU-only, pre-installed in the layer above)
 #
 # Version pinning (review 2026-11-04): evaluated and deferred. A pinned set
 # must be captured with `pip freeze` from a WORKING full-stack build (Python
@@ -223,13 +246,52 @@ RUN python -m pip install --no-cache-dir --upgrade pip setuptools wheel \
         authlib \
         pyjwt \
         \
-        # Professional dev toolchain (v0.36: tests/coverage/lint/format/
-        # types/property-testing — the 2026 standard Python stack)
+        # Professional dev toolchain (v0.37: tests/coverage/lint/format/
+        # types/property-testing + async/parallel/benchmark + code inspection
+        # + docs + profiling + workflow — the 2026 standard Python stack)
         pytest \
         pytest-cov \
+        pytest-asyncio \
+        pytest-xdist \
+        pytest-timeout \
+        pytest-randomly \
+        pytest-mock \
+        pytest-benchmark \
         ruff \
         mypy \
         hypothesis \
+        debugpy \
+        freezegun \
+        \
+        # CODE INSPECTION
+        vulture \
+        deptry \
+        radon \
+        xenon \
+        bandit \
+        pip-audit \
+        interrogate \
+        \
+        # DOCUMENTATION
+        mkdocs \
+        mkdocs-material \
+        "mkdocstrings[python]" \
+        griffe \
+        \
+        # PROFILING / PERFORMANCE
+        pyinstrument \
+        scalene \
+        memray \
+        \
+        # DEVELOPMENT WORKFLOW
+        pre-commit \
+        nox \
+        pip-tools \
+        ipython \
+        \
+        # SQL ANALYSIS
+        sqlfluff \
+        sqlglot \
         \
         # HTML / XML / SCRAPING
         beautifulsoup4 \
@@ -252,6 +314,11 @@ RUN python -m pip install --no-cache-dir --upgrade pip setuptools wheel \
         weasyprint \
         fpdf2 \
         camelot-py \
+        \
+        # DOCUMENT AI / OCR — CPU (RapidOCR backend = onnxruntime CPU only;
+        # torch+torchvision are ALREADY satisfied by the CPU pre-install
+        # above, so no CUDA wheels resolve)
+        "docling[rapidocr]" \
         \
         # OCR
         pytesseract \
@@ -347,5 +414,35 @@ RUN python -m pip install --no-cache-dir --upgrade pip setuptools wheel \
         # by config/opencode-full.Dockerfile, NOT here) drives the same
         # server. See AGENTS.md: "OpenCode LSP/Plugin — pyright + community plugin".
         pyright
+
+# ============================================================================
+# DOCLING MODEL BAKE — offline conversion in the sandbox
+# ============================================================================
+# Docling downloads its pipeline models on FIRST USE from Hugging Face
+# (layout/tableformer/classifiers/code-formula) and modelscope.cn (RapidOCR) —
+# both unreachable from the sandbox (default-deny egress + agent-dns: deny).
+# Prefetch the DEFAULT model set into the image at build time and point
+# DOCLING_ARTIFACTS_PATH at it (docling's documented offline mechanism — the
+# env var is read on every converter start, no per-project setup needed).
+# ~1.2 GB: layout-heron, tableformer, form-field + picture classifiers,
+# code-formula, rapidocr det/cls/rec (ch, all ~52 v6 languages are covered by
+# the single multilingual PP-OCRv6 checkpoints). Chart-extraction VLM models
+# are NOT baked (on-demand, GB-sized) — chart extraction is the only default
+# feature that still needs network on first use.
+RUN docling-tools models download --output-dir /opt/ocs/docling-models \
+    && python - <<'EOF'
+import re, subprocess, sys
+out = subprocess.run([sys.executable, "-m", "pip", "list", "--format=freeze"],
+                     capture_output=True, text=True, check=True).stdout
+bad = [ln for ln in out.splitlines()
+       if re.match(r"^(nvidia-\w+-cu\d|cuda-|triton)", ln, re.I)]
+if bad:
+    sys.exit("CUDA runtime packages leaked into the CPU image: " + ", ".join(bad))
+import torch
+assert "+cpu" in torch.__version__, torch.__version__
+print("CUDA guard ok: no nvidia-*-cu*/cuda-*/triton packages; torch", torch.__version__)
+EOF
+
+ENV DOCLING_ARTIFACTS_PATH=/opt/ocs/docling-models
 
 WORKDIR ${WORKSPACE_DIR}

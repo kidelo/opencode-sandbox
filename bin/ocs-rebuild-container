@@ -916,7 +916,7 @@ fi
 # re-bakes it too. The codex/claude chains work the same way
 # (OCS_CODEX_BASE_DEPS / OCS_CLAUDE_BASE_DEPS + the *-full
 # ocs-<engine>-upstream-api stamp).
-OCS_BASE_API="22"
+OCS_BASE_API="23"
 # Single source of the glab (GitLab CLI) bake pinned into ocs-base
 # (config/base.Dockerfile). GLAB_VERSION is the release tag; GLAB_SHA256 is
 # the sha256 of the pinned linux_amd64 .deb fetched from the GitLab generic
