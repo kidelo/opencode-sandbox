@@ -60,7 +60,7 @@ but have no published GitHub release.
 
 - Tag (published): `RELEASE_V0.37-KIDELO` (2026-12-12)
 - Date: 2026-12-12
-- Commit: `9bf6b61`
+- Commit: `f236c1d`
 
 ---
 
