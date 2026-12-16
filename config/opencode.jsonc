@@ -52,7 +52,10 @@
     }
   },
 
-  // Only the ollama provider may load — no other provider/model can be used.
+  // Standard variant: ollama ONLY — the direct, no-auth endpoint below. The
+  // LiteLLM proxy lives in the second template variant
+  // (config/opencode.litellm.jsonc — selectable at `ocs init` via
+  // -c|--config litellm, or copy it over this file manually).
   // (V2 normalizes the V1 `enabled_providers` provider filter in memory.)
   "enabled_providers": ["ollama"],
 

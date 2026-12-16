@@ -9,6 +9,13 @@ previously hardcoded the model list (the pi Dockerfile bakes, the test image
 bake, case 30) is now DERIVED from this file — at **door time** (see below),
 not just at build time.
 
+The litellm variant (`config/opencode.litellm.jsonc` — the second template,
+selected at `ocs init` via `-c|--config litellm`; see the litellm subsection
+below) carries a `providers.litellm` block (an OpenAI-compatible LiteLLM
+proxy) with its OWN catalog (`providers.litellm.models`); it is opencode-only
+metadata and is never derived into any other engine's config (pi/codex/claude
+are not LiteLLM-compatible and keep talking to the ollama endpoint).
+
 ## The catalog entry shape
 
 ```jsonc
@@ -108,6 +115,37 @@ not just at build time.
   app appends `/v1/messages` itself).
 - Its "doesn't recognize the model … assumes 1m context" warning is benign;
   every catalog id works against the ollama server.
+
+### litellm (opencode only — the second template variant, chosen at `ocs init`)
+- `config/opencode.litellm.jsonc` (the `ocs init -c|--config litellm`
+  variant) carries a second provider block, `providers.litellm`
+  (`aisdk:@ai-sdk/openai-compatible`, the same package as ollama — a LiteLLM
+  proxy speaks the OpenAI wire protocol). Difference from the ollama block:
+  Bearer auth via `settings.apiKey` (`"{env:LITELLM_API_KEY}"` — unset/empty
+  means no auth header) and static `headers` carrying the LiteLLM trace
+  headers (`x-litellm-trace-id` = `{env:OCS_SANDBOX_ID}-{env:OCS_TRACE_HOST}`,
+  `x-litellm-end-user-id`, `x-litellm-tags`).
+- `{env:VAR}` substitution inside provider `headers`/`settings` is resolved by
+  opencode at request time (empirically verified on 2.4.2 with a local echo
+  server: the substituted values arrive on the wire) — so the trace id is
+  derived from the sandbox identity (`OCS_SANDBOX_ID`, exported by the
+  entrypoint) + the host name (`OCS_TRACE_HOST`, forwarded via
+  `env-passthrough`). Provider headers ride on EVERY request (main agent,
+  subagents, title agent, compaction) — no per-call plumbing needed.
+- In the variant BOTH providers load (`enabled_providers:
+  ["ollama", "litellm"]`) and the default model pin is
+  `litellm/<catalog id>` (the ollama block stays as fallback); a LiteLLM
+  model is selected as `litellm/<catalog id>` (`ocs run` passes a
+  `litellm/`-prefixed pin through untouched — `bin/ocs-run` only prepends
+  `ollama/` when the pin has no provider prefix). The variant keeps a full
+  `providers.ollama` block on purpose — every derivation reads it.
+- The proxy endpoint is NOT auto-derived into the firewall allowlist (that
+  path reads `providers.ollama.settings.baseURL` only) — `ocs init -c
+  litellm` injects its host:port into `intranet-endpoints` (+ the
+  `LITELLM_API_KEY` / `OCS_TRACE_HOST` `env-passthrough` lines) into the new
+  project's yaml; a manual copy of the variant must do the same by hand.
+  The litellm catalog is opencode-only metadata: pi/codex/claude keep
+  reading `providers.ollama` (they are not LiteLLM-compatible).
 
 ## Why the transforms exist
 

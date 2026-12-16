@@ -35,14 +35,15 @@ Put the `export` line in your shell profile (`.zshrc` / `.bashrc`) to make it pe
 New sandbox projects always land under `./sandboxes/` inside this repository (override with `$OPENCODE_SANDBOX_BASE`), so every sandbox lives in one place:
 
 ```bash
-ocs init my-sandbox        # → ./sandboxes/my-sandbox/
+ocs init my-sandbox                    # → ./sandboxes/my-sandbox/ (standard config)
+ocs init -c litellm my-sandbox         # → LiteLLM-variant config (no build prompt-free: -y)
 ```
 
 `my-sandbox` is the sandbox name (lowercase letters, digits, hyphens). It interactively asks for each step (default: yes):
 
 1. **`config/opencode-sandbox-config.yaml`** — copied from this repo's own `config/` (the single source of truth). Pre-filled with `sandbox-name` set to the project name and `opencode-port`.
 2. **Container image profile** — the list of `config/Dockerfile.*` files (minus the reserved `test` one) is shown and your choice is written as the `dockerfile:` key in the config (default: `opencode-minimal` — harness + `python3`; pick an `opencode-full` / `pi-full` / `codex-full` / `claude-full` variant for the complete dev toolchain).
-3. **`config/opencode.jsonc`** — OpenCode model / provider / permission policy (same content for every project; change it if you use a different model).
+3. **`config/opencode.jsonc`** — OpenCode model / provider / permission policy. Two variants: the standard one (`config/opencode.jsonc`, direct ollama, the default) or the LiteLLM variant (`config/opencode.litellm.jsonc` — the proxy as default provider; the interactive init prompts, or use `-c|--config litellm` / `-c litellm` non-interactively — see §7). Change the copy if you use a different model.
 4. **`opencode-sandbox-pre-start-container.sh`** — an empty hook (see [Hooks](#8-hooks)) that you can use to export short-lived credentials at start time.
 5. **Build the image** by running `ocs rebuild` (see below).
 
@@ -262,7 +263,7 @@ read-only-mounts:               # extra host dirs mounted READ-ONLY (agent can r
 # nofile: 8192                  # max open file descriptors (RLIMIT_NOFILE)
 # timeout: 0                    # wall-clock cap for `ocs tui` / `ocs run` (0 = none)
 # model: ollama/hf.co/bartowski/Qwen4-35B-A3B-GGUF:Qwen4-35B-A3B-IQ3_XXS.gguf
-#                         # -m pin for `ocs run` (opencode: provider-qualified ollama/<id>; pi/codex/claude: bare catalog id); display only for `ocs tui` (the V2 TUI has no --model flag — its model is the config `model` pin)
+#                         # -m pin for `ocs run` (opencode: provider-qualified ollama/<id> or litellm/<id>; pi/codex/claude: bare catalog id); display only for `ocs tui` (the V2 TUI has no --model flag — its model is the config `model` pin)
 
 # Extra hardening (optional; defaults shown). See README → Extra hardening.
 # seccomp: on                   # on | off — Docker default seccomp profile (off = opt-out)
@@ -282,12 +283,14 @@ sensitive-paths:                # extra workspace sub-paths to pin READ-ONLY (ad
 
 `config/opencode.jsonc` sets the model, provider (`baseURL` of your Ollama server) and OpenCode permissions (`webfetch` / `websearch` denied by default). It also carries the LSP wiring for the `full` profile (`plugins:` + `lsp:` block — see below). Change it if you point at a different model.
 
+**LiteLLM variant (opt-in, opencode engine only).** `ocs init -c|--config litellm` copies `config/opencode.litellm.jsonc` instead of the standard `config/opencode.jsonc` (interactive init prompts for it; `-y` defaults to standard). That variant's default model pin points at a LiteLLM proxy — an OpenAI-compatible endpoint with Bearer auth (`apiKey: "{env:LITELLM_API_KEY}"`, unset = no auth) and LiteLLM trace headers (`x-litellm-trace-id` = `<sandbox-id>-<host>`, `x-litellm-end-user-id`, `x-litellm-tags`). Both providers load (`enabled_providers: ["ollama", "litellm"]` — the ollama block stays as fallback); you pick a LiteLLM model via `litellm/<catalog id>` (e.g. `ocs run -m litellm/<id>` or the TUI picker). `ocs init -c litellm` also injects the proxy endpoint (from the variant's `baseURL`) into `intranet-endpoints` and `LITELLM_API_KEY` + `OCS_TRACE_HOST` into `env-passthrough` (idempotent); a manual copy of the variant must do the same two yaml edits (the framework only auto-derives the firewall endpoint from `providers.ollama`). pi/codex/claude are not LiteLLM-compatible — they keep talking to the ollama endpoint.
+
 **LSP for `full` projects (v0.35).** The template's `plugins:` entry (`"file:///opt/ocs/opencode-v2-lsp-support"`) + `lsp:` block (pyright) register the community LSP plugin: `full` projects get the `lsp` tool (`documentSymbol`, hover, references, …) and post-edit diagnostics. `minimal` projects carry no plugin at that path — the entry is ignored and opencode starts cleanly (verified). The reference server is `pyright-langserver` (npm `pyright` package baked into `ocs-opencode-full`).
 
 **How the model pin works (and how to verify it).** The file is mounted **read-only** at `/etc/opencode/opencode.jsonc` and `OPENCODE_CONFIG` is pointed at it — OpenCode reads it on every start (CLI and server alike). Three keys do the pinning, verified working on OpenCode 2.4.4:
 
-- `model` — the default model, e.g. `"ollama/hf.co/bartowski/Qwen4-35B-A3B-GGUF:Qwen4-35B-A3B-IQ3_XXS.gguf"` (provider-qualified for opencode; pi/codex/claude use the bare catalog id);
-- `enabled_providers` — the **catalog lever**: with `["ollama"]` OpenCode normalises a policy that *denies every other provider*, so the built-in free catalog (`opencode/…`) never appears in the model list or the TUI picker;
+- `model` — the default model, e.g. `"ollama/hf.co/bartowski/Qwen4-35B-A3B-GGUF:Qwen4-35B-A3B-IQ3_XXS.gguf"` (provider-qualified for opencode — `ollama/<id>` or `litellm/<id>`; pi/codex/claude use the bare catalog id);
+- `enabled_providers` — the **catalog lever**: with `["ollama"]` OpenCode normalises a policy that *denies every other provider*, so the built-in free catalog (`opencode/…`) never appears in the model list or the TUI picker; `["ollama", "litellm"]` additionally lets the LiteLLM proxy provider load (see the LiteLLM note above);
 - the model's `limit.context` / `limit.output` — the values the TUI context meter and compaction read.
 
 The V1-shaped (`provider`/`npm`/`options`/`permission`) and the V2-shaped (`providers`/`package`/`settings`/`permissions`) config both parse and pin correctly on 2.4.4 — the live schema (`https://opencode.ai/config.json`) accepts both; the installed binary is the source of truth.
@@ -298,12 +301,13 @@ Quick checks (with a door running, or a one-shot container):
 
 ```bash
 # 1) inside the container, as the dev user:
-opencode models                # must list exactly the pinned model — nothing else
+opencode models                # must list exactly the catalog models — nothing else
 
 # 2) from the host, against a running web door (basic auth):
 PW=$(cat .sandbox/build/opencode-password)
 curl -s -u "opencode:$PW" http://127.0.0.1:<port>/api/model | python3 -m json.tool
-# → exactly one entry, with "limit": {"context": …, "output": …}
+# → one entry per catalog model (ollama catalog + litellm catalog when enabled),
+#   each with "limit": {"context": …, "output": …}
 ```
 
 `ocs test` case 30 re-runs check 1 inside a fresh container on every test run, so a regression to "all models / broken limit" fails the suite instead of silently happening.
@@ -409,7 +413,8 @@ If it contains secrets, add it to `.gitignore`.
 ## 11. Troubleshooting
 
 - **"port is already allocated"** — two sandboxes are using the same `opencode-port`. Use different ports, or switch to the portless one-shot modes.
-- **"I see all the models / the context limit looks wrong"** — the model pin lives in `config/opencode.jsonc` (see §7: `model` + `enabled_providers` + `limit.context`). Check, in order: (1) the file exists in **this project's** `config/` dir (every sandbox mounts its *own* copy — an old project may still hold a pre-v0.7 stale one); (2) a door/container started **before** the config was fixed still runs the old state — stop and re-run it (`ocs kill <name>` + start); (3) verify with `opencode models` inside a fresh container — it must list exactly one model. `ocs test` case 30 covers this regression.
+- **"I see all the models / the context limit looks wrong"** — the model pin lives in `config/opencode.jsonc` (see §7: `model` + `enabled_providers` + `limit.context`). Check, in order: (1) the file exists in **this project's** `config/` dir (every sandbox mounts its *own* copy — an old project may still hold a pre-v0.7 stale one); (2) a door/container started **before** the config was fixed still runs the old state — stop and re-run it (`ocs kill <name>` + start); (3) verify with `opencode models` inside a fresh container — it must list exactly the catalog models of the enabled providers (`["ollama"]` in the standard config, `["ollama", "litellm"]` in the LiteLLM variant: the ollama catalog + the litellm models, nothing else). `ocs test` case 30 covers this regression.
+- **The litellm provider is unreachable / requests time out** — its `baseURL` host:port must be in `intranet-endpoints` (`ocs init -c litellm` injects it automatically; a manual copy of the variant config must add it — the framework only auto-derives the firewall endpoint from `providers.ollama`) and the proxy must be up. `LITELLM_API_KEY` / `OCS_TRACE_HOST` come from the host env via `env-passthrough` — an unset `LITELLM_API_KEY` means no Bearer header (fine for a plain OpenAI-compatible endpoint, but a key-required proxy will reject the request). **A door/rebuild aborts with a hostname-resolution error** when the `baseURL` host (the shipped template's `ai.testme.local`) is unresolvable — the endpoint host is resolved HOST-SIDE at derivation (IPv4 only). Replace the `baseURL` + the matching `intranet-endpoints` entry with your real LiteLLM proxy host:port (or an IP literal) before the first door.
 - **Agent case SKIPs in `ocs test`** — the model endpoint (your Ollama `ip:port`) is not reachable from the container. Add it to `intranet-endpoints` in `config/opencode-sandbox-config.yaml` and rebuild.
 - **The agent cannot resolve a hostname (DNS "no answer"/timeout)** — expected with the default `agent-dns: deny` (the DNS exfil/C2 channel is closed). Two options: add the endpoint to `intranet-endpoints:` as `hostname:port` (resolved HOST-SIDE at derivation + pinned via `--add-host`, v0.30 — no `allow` needed), or set `agent-dns: allow` in the config and rebuild if you accept the DNS exfil risk (needed only for hostnames beyond the configured endpoints).
 - **A test case FAILed and the image vanished** — by design. `ocs rebuild` brings it back.

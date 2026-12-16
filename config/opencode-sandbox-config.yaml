@@ -118,6 +118,12 @@ intranet-endpoints:
   # CHANGE-ME: this repo ships a self-hosted Ollama address; replace with
   # your own endpoint (it must match opencode.jsonc's provider baseURL).
   - 192.168.0.139:11434
+  # LiteLLM variant only (`ocs init -c litellm` injects the entry + the env
+  # passthrough automatically): your LiteLLM proxy endpoint must be listed
+  # here — the framework only auto-derives the endpoint from providers.ollama,
+  # the litellm provider's baseURL is NOT auto-allowed (it must match
+  # opencode.litellm.jsonc's providers.litellm.settings.baseURL).
+  # - ai.testme.local:4000
 
 # Env vars forwarded into the container (v0.34 — mixed modes).
 # Two forms:
@@ -126,6 +132,17 @@ intranet-endpoints:
 #   KEY: VALUE      literal value from config (non-secret constants only)
 env-passthrough:
   GH_TOKEN: ${GH_TOKEN}
+  # LiteLLM variant only — `ocs init -c litellm` injects these two lines
+  # automatically:
+  # LiteLLM virtual key — forwarded as the Bearer token for the litellm
+  # provider. Empty/unset = no auth (a plain OpenAI-compatible endpoint).
+  # Set the host env var LITELLM_API_KEY (e.g. export LITELLM_API_KEY=sk-...).
+  # LITELLM_API_KEY: ${LITELLM_API_KEY}
+  # Host machine name — identifies the machine in LiteLLM trace headers
+  # (combined with OCS_SANDBOX_ID into x-litellm-trace-id). Set on the host:
+  # export OCS_TRACE_HOST=$(hostname). Unset on the host -> empty trace id
+  # component (the header is still sent, just without the host part).
+  # OCS_TRACE_HOST: ${OCS_TRACE_HOST}
   # ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
   # OPENAI_API_KEY: ${OPENAI_API_KEY}
   # DEBUG_LEVEL: 3  (literal — always direct from config)

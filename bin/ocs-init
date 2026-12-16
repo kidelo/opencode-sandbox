@@ -6,11 +6,17 @@ set -euo pipefail
 #   ocs init <name>                       # interactive (default)
 #   ocs init -y <name>                    # no prompts, accept all defaults
 #   ocs init -y --dockerfile opencode-full <name>  # pick a profile non-interactively
+#   ocs init -c litellm <name>            # LiteLLM provider variant
 #   ocs init -y --no-build <name>         # skip the initial image build
 #
 # Flags (before or after the name; the first non-flag is the project name):
 #   -y, --yes                non-interactive: accept every default (no prompts)
 #   -p, --dockerfile <name>  image profile (opencode-minimal|opencode-full|… a Dockerfile.<name>)
+#   -c, --config <variant>   model config variant: standard (ollama only, the
+#                            default) or litellm (LiteLLM proxy as the default
+#                            provider — Bearer auth + trace headers; the init
+#                            also injects the proxy endpoint + LITELLM_API_KEY /
+#                            OCS_TRACE_HOST into the yaml)
 #   --no-build               do not build the image at the end
 #   -h, --help               show this help
 
@@ -24,6 +30,7 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 # --- flag parsing (flags may appear before or after the project name) ---
 ASSUME_YES=0
 PROFILE_FLAG=""
+CONFIG_VARIANT=""
 NO_BUILD=0
 ARGS=()
 while [[ $# -gt 0 ]]; do
@@ -31,9 +38,11 @@ while [[ $# -gt 0 ]]; do
     -y|--yes)                ASSUME_YES=1; shift ;;
     -p|--dockerfile)         PROFILE_FLAG="${2:?--dockerfile needs a value (e.g. opencode-minimal|opencode-full)}"; shift 2 ;;
     --dockerfile=*)          PROFILE_FLAG="${1#--dockerfile=}"; shift ;;
+    -c|--config)             CONFIG_VARIANT="${2:?--config needs a value (standard|litellm)}"; shift 2 ;;
+    --config=*)              CONFIG_VARIANT="${1#--config=}"; shift ;;
     --no-build)              NO_BUILD=1; shift ;;
     -h|--help)
-      sed -n '3,15p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+      sed -n '3,21p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     --*)                     echo "unknown flag: $1 (see: ocs init -h)" >&2; exit 1 ;;
@@ -85,16 +94,80 @@ confirm() {
   done
 }
 
-# Make sure the model endpoint's host:port is firewall-allowed in the new
-# project's intranet-endpoints:. The endpoint lives in the copied project
-# opencode.jsonc (providers.ollama.settings.baseURL — the SINGLE source for the
-# URL; no '<engine>-base-url:' yaml key exists anymore, and the rebuild/door
-# derivation auto-append the host:port to the derived allowlist anyway, so
-# this init-time entry is a convenience, not a requirement). We never prompt
-# for it — even with -y/--yes we just read it (the repo template ships a
-# concrete baseURL). If the baseURL is missing or not an http(s)://host:port
-# URL we abort with a clear error (far more actionable than the rebuild's).
-# Usage: ensure_endpoint_allowed  (no key — nothing is injected into the yaml)
+# ---------------------------------------------------------------------------
+# LiteLLM variant (-c|--config litellm): read providers.litellm.settings.
+# baseURL from the copied jsonc, then inject the proxy's firewall endpoint +
+# the LITELLM_API_KEY / OCS_TRACE_HOST passthrough lines into the new
+# project's yaml (idempotent — lines that already exist are skipped; the
+# template ships them commented out, so they never count as present).
+litellm_base_url() {
+  python3 - "${1:?usage: litellm_base_url <jsonc>}" <<'PYEOF'
+import json, sys
+
+raw = open(sys.argv[1], encoding="utf-8").read()
+
+# Strip // line comments that are NOT inside a string (the same string-aware
+# scanner bin/shared uses — a "//" inside a string value, e.g. the baseURL
+# itself, must survive).
+cleaned_lines = []
+for line in raw.split("\n"):
+    in_str = False
+    comment_at = len(line)
+    for i, ch in enumerate(line):
+        if in_str:
+            if ch == '"':
+                in_str = False
+            continue
+        if ch == '"':
+            in_str = True
+            continue
+        if ch == "/" and (i == 0 or line[i - 1] == "/"):
+            comment_at = i - 1 if i > 0 else 0
+            break
+    cleaned_lines.append(line[:comment_at])
+
+doc = json.loads("\n".join(cleaned_lines))
+url = (doc.get("providers", {}).get("litellm", {})
+       .get("settings", {}).get("baseURL", ""))
+print(url)
+PYEOF
+}
+
+inject_litellm_yaml() {
+  # $1 = the litellm endpoint host:port (e.g. ai.testme.local:4000)
+  local ep="${1:?usage: inject_litellm_yaml <host:port>}"
+  local tmp
+  tmp="$(mktemp)"
+  local have_ep=0 have_key=0 have_host=0 line
+  # Pre-scan: an entry may sit anywhere in the section (and the template's
+  # commented examples must not count — they carry a '#' between the indent
+  # and the dash, so the -F patterns below do not match them).
+  grep -qxF "  - ${ep}" "${CONFIG_FILE}" && have_ep=1
+  grep -qE '^  LITELLM_API_KEY:' "${CONFIG_FILE}" && have_key=1
+  grep -qE '^  OCS_TRACE_HOST:' "${CONFIG_FILE}" && have_host=1
+  while IFS= read -r line || [[ -n "${line}" ]]; do
+    printf '%s\n' "${line}"
+    if [[ "${have_ep}" -eq 0 && "${line}" =~ ^intranet-endpoints: ]]; then
+      printf '  - %s\n' "${ep}"
+      have_ep=1
+    fi
+    if [[ "${line}" =~ ^env-passthrough: ]]; then
+      if [[ "${have_key}" -eq 0 ]]; then
+        # shellcheck disable=SC2016  # literal yaml value — must not expand
+        printf '  LITELLM_API_KEY: ${LITELLM_API_KEY}\n'
+        have_key=1
+      fi
+      if [[ "${have_host}" -eq 0 ]]; then
+        # shellcheck disable=SC2016  # literal yaml value — must not expand
+        printf '  OCS_TRACE_HOST: ${OCS_TRACE_HOST}\n'
+        have_host=1
+      fi
+    fi
+  done < "${CONFIG_FILE}" > "${tmp}"
+  cp "${tmp}" "${CONFIG_FILE}"
+  rm -f "${tmp}"
+}
+
 DERIVE_PI_ENDPOINT() {
   local cfg="${CONFIG_FILE}"
   local bcfg full_url hostport present=0 ep
@@ -276,20 +349,71 @@ mv "${TMP_OUT}" "${CONFIG_FILE}"
 echo "  ✓ dockerfile: ${profile_choice}"
 echo ""
 
-# --- opencode.jsonc ---
+# --- opencode.jsonc (variant selection) ---
 JSONC_FILE="${TARGET_DIR}/config/opencode.jsonc"
 JSONC_SOURCE="${SANDBOX_HOME}/config/opencode.jsonc"
-echo "Step 3/5: Copy config/opencode.jsonc from the sandbox home to ${JSONC_FILE}."
+JSONC_LITELLM_SOURCE="${SANDBOX_HOME}/config/opencode.litellm.jsonc"
+# Two model-config variants ship in config/: standard (ollama only, the
+# default) and litellm (the LiteLLM proxy as the DEFAULT provider — Bearer
+# auth via LITELLM_API_KEY + trace headers; the ollama block stays for the
+# fallback + the pi/codex/claude endpoint derivation). -c|--config picks one
+# non-interactively; without it, prompt; -y takes the standard default.
+if [[ ! -f "${JSONC_LITELLM_SOURCE}" ]]; then
+  echo "  ERROR: ${JSONC_LITELLM_SOURCE} is missing — cannot offer the litellm variant." >&2
+  exit 1
+fi
+if [[ -n "${CONFIG_VARIANT}" ]]; then
+  variant="${CONFIG_VARIANT}"
+elif [[ "${ASSUME_YES}" -eq 1 ]]; then
+  variant="standard"
+else
+  printf '  Model config variant (standard|litellm) [standard]: '
+  read -r variant
+  variant="${variant:-standard}"
+fi
+if [[ "${variant}" != "standard" && "${variant}" != "litellm" ]]; then
+  echo "  Unknown variant '${variant}', using standard."
+  variant="standard"
+fi
+if [[ "${variant}" == "litellm" ]]; then
+  echo "Step 3/5: Copy the model config (LiteLLM variant) to ${JSONC_FILE}."
+  echo "  The LiteLLM proxy becomes the DEFAULT provider — Bearer auth via the"
+  echo "  host env LITELLM_API_KEY + trace headers; the ollama block stays as"
+  echo "  the fallback + the pi/codex/claude endpoint source."
+else
+  echo "Step 3/5: Copy the model config (standard) to ${JSONC_FILE}."
+fi
 echo "  This file configures the OpenCode model, provider, and permission policy."
 if [[ -f "${JSONC_FILE}" ]]; then
   echo "  Already exists — skipping."
 else
   mkdir -p "${TARGET_DIR}/config"
-  if confirm "  Copy config/opencode.jsonc?"; then
-    cp "${JSONC_SOURCE}" "${JSONC_FILE}"
-    echo "  ✓ Copied."
+  if confirm "  Copy config/opencode.jsonc (${variant} variant)?"; then
+    if [[ "${variant}" == "litellm" ]]; then
+      cp "${JSONC_LITELLM_SOURCE}" "${JSONC_FILE}"
+    else
+      cp "${JSONC_SOURCE}" "${JSONC_FILE}"
+    fi
+    echo "  ✓ Copied (${variant})."
   else
     echo "  Skipped."
+  fi
+fi
+# LiteLLM variant: the proxy endpoint is NOT auto-derived into
+# intranet-endpoints (that reads providers.ollama only) — inject the
+# endpoint + the LITELLM_API_KEY / OCS_TRACE_HOST passthrough lines into
+# the new project's yaml (idempotent).
+if [[ "${variant}" == "litellm" && -f "${JSONC_FILE}" ]]; then
+  lt_url="$(litellm_base_url "${JSONC_FILE}" || true)"
+  if [[ -n "${lt_url}" ]]; then
+    lt_ep="${lt_url#*://}"
+    lt_ep="${lt_ep%%/*}"
+    inject_litellm_yaml "${lt_ep}"
+    echo "  ✓ Injected '${lt_ep}' into intranet-endpoints + LITELLM_API_KEY /"
+    echo "    OCS_TRACE_HOST into env-passthrough (idempotent)."
+  else
+    echo "  WARNING: providers.litellm.settings.baseURL not found in ${JSONC_FILE}" >&2
+    echo "  — skipped the yaml injection (add the endpoint + env lines manually)." >&2
   fi
 fi
 echo ""

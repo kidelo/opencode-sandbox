@@ -29,6 +29,7 @@ set -euo pipefail
 # ocs init is scriptable (no prompts):
 #   ocs init -y <name>                     # accept all defaults
 #   ocs init -y --dockerfile full <name>   # pick a profile
+#   ocs init -y --config litellm <name>    # LiteLLM provider variant
 #   ocs init -y --no-build <name>          # skip the initial build
 
 # If no <name> is given, the project of the current directory is used when it
@@ -44,10 +45,14 @@ usage() {
 usage: ocs <command> [project] [args...]
 
 commands:
-  init <name> [-y] [--dockerfile <p>] [--no-build]
+  init <name> [-y] [--dockerfile <p>] [--config <variant>] [--no-build]
                          Create a new sandbox project at ./sandboxes/<name>
                          (-y: accept all defaults, no prompts;
-                          --dockerfile: image profile; --no-build: skip build)
+                          --dockerfile: image profile;
+                          --config: model config variant, standard (ollama
+                          only, default) or litellm (LiteLLM proxy as the
+                          default provider — Bearer auth + trace headers);
+                          --no-build: skip build)
   rebuild <name>   Build the container image for <name>
   start <name>     Start the one-shot web container (Ctrl+C stops and removes it)
    tui [name] [-c|-s ID] [--detach|--attach|--stop|--status]

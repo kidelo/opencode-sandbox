@@ -1,0 +1,222 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  // LiteLLM VARIANT (config/opencode.litellm.jsonc — the second template
+  // selectable at `ocs init` via -c|--config litellm): the DEFAULT model pin
+  // points at the LiteLLM proxy (Bearer auth via LITELLM_API_KEY, trace
+  // headers below); the ollama block stays as the fallback + the endpoint
+  // source pi/codex/claude derive from. The standard variant is
+  // config/opencode.jsonc (ollama only).
+  // Always run the sandbox model (CLI paths also pin it via -m)
+  "model": "litellm/qwen-ollama",
+
+  // Sandboxes are ephemeral one-shot containers — no auto-update (the
+  // sandbox firewall would deny the update egress anyway).
+  "update": "disable",
+
+  // OpenCode 2.4.4: keep a share of the model's context window free for
+  // compaction (percentage form — one value fits the 128k-token window and
+  // any future model). Longer agent runs survive near-full context.
+  "compaction": {
+    "buffer": "20%"
+  },
+
+  // V2: the V1 `small_model` key becomes the built-in `title` agent's model.
+  "agents": {
+    "title": {
+      "model": "litellm/qwen-ollama"
+    }
+  },
+
+  // V2: top-level `subagent_depth` moved under `experimental`; `todo` enables
+  // the V1-era `todowrite` tool (dropped from the default tool set in V2 —
+  // off by default). Verified on 2.1.2: with this key the model can call
+  // `todowrite` and the TUI renders the task list.
+  "experimental": {
+    "subagent_depth": 2,
+    "todo": true
+  },
+
+  // The community LSP plugin (christensenjairus/opencode-v2-lsp-support),
+  // baked into ocs-opencode-full at /opt/ocs/opencode-v2-lsp-support/:
+  // registers the V1-style `lsp` tool (documentSymbol, hover, references,
+  // …) and appends post-edit diagnostics. Only the `full` profile carries
+  // the bake; the minimal image has no plugin at that path — verified:
+  // opencode 2.4.4 starts cleanly with an unresolvable plugins entry, so
+  // the wiring is safe for every profile.
+  "plugins": ["file:///opt/ocs/opencode-v2-lsp-support"],
+
+  // The plugin reads this V1-shaped `lsp` map itself (OpenCode V2 ships no
+  // runtime `lsp:` config — a bare block is ignored without the plugin).
+  // `pyright` is the plugin's builtin server id; the command + extensions
+  // make the wiring explicit. pyright-langserver comes from the npm pyright
+  // package baked into ocs-opencode-full (the pip pyright wrapper in ocs-full
+  // only downloads a Node runtime on first use — impossible offline).
+  "lsp": {
+    "pyright": {
+      "command": ["pyright-langserver", "--stdio"],
+      "extensions": [".py", ".pyi"]
+    }
+  },
+
+  // LiteLLM variant: BOTH providers load — litellm (the DEFAULT: Bearer auth
+  // via LITELLM_API_KEY, trace headers below) and ollama (fallback + the
+  // endpoint source pi/codex/claude derive from). Select a model as
+  // `litellm/<catalog id>` or `ollama/<catalog id>` (TUI picker or -m).
+  // (V2 normalizes the V1 `enabled_providers` provider filter in memory.)
+  "enabled_providers": ["ollama", "litellm"],
+
+  // V2: singular `provider` -> plural `providers`; `npm` -> `package` (AI SDK
+  // packages keep the `aisdk:` prefix); `options` -> `settings`.
+  "providers": {
+    "ollama": {
+      "package": "aisdk:@ai-sdk/openai-compatible",
+      "name": "Ollama",
+      "settings": {
+        // Your local model server (Ollama). Use "ollama" (default) for the
+        // official ollama.ai cloud, or point at your own instance.
+        // CHANGE-ME: this repo ships a self-hosted Ollama address; point it
+        // at your own instance (ip:port) before using the sandbox. This URL
+        // is the SINGLE source for the model endpoint of ALL four engines:
+        // opencode reads it from this mounted file; pi (models.json), codex
+        // (config.toml) and claude (ANTHROPIC_BASE_URL) get it derived at
+        // rebuild/door time. Its host:port is auto-allowed through the
+        // firewall (intranet-endpoints).
+        "baseURL": "http://192.168.0.139:11434/v1",
+        "timeout": 600000,
+        "chunkTimeout": 600000
+      },
+      // The model catalog — the single common source for ALL engines.
+      // opencode reads this map directly (V2 `providers.ollama.models`).
+      // pi-agent reads the same catalog (translated into its per-model
+      // models.json schema at build time, with the baseURL above injected).
+      // codex reads the first catalog id (config.toml); claude falls back to
+      // the first catalog id (claude-model artifact). Edit this map once;
+      // every engine follows.
+      "models": {
+        "hf.co/bartowski/Qwen4-35B-A3B-GGUF:Qwen4-35B-A3B-IQ3_XXS.gguf": {
+          "name": "Qwen4 35B IQ3",
+          "modelID": "hf.co/bartowski/Qwen4-35B-A3B-GGUF:Qwen4-35B-A3B-IQ3_XXS.gguf",
+          "limit": {
+            "context": 131072,
+            "output": 16384
+          }
+        },
+
+        "lfm3:1.7b-q8_0": {
+          "name": "LFM3 1.7B Q8",
+          "modelID": "lfm3:1.7b-q8_0",
+          "limit": {
+            "context": 131072,
+            "output": 8192
+          }
+        },
+        "hf.co/bartowski/Qwen3.8-27B-GGUF:IQ3_XXS": {
+          "name": "Qwen3.8 27B IQ3",
+          "modelID": "hf.co/bartowski/Qwen3.8-27B-GGUF:IQ3_XXS",
+          "limit": {
+            "context": 131072,
+            "output": 16384
+          }
+        },
+
+        "hf.co/bartowski/Qwen4-35B-A3B-GGUF:Qwen4-35B-A3B-IQ2_XS.gguf": {
+          "name": "Qwen4 35B IQ2",
+          "modelID": "hf.co/bartowski/Qwen4-35B-A3B-GGUF:Qwen4-35B-A3B-IQ2_XS.gguf",
+          "limit": {
+            "context": 131072,
+            "output": 16384
+          }
+        },
+
+        "gemma4:e4b": {
+          "name": "Gemma4 E4B",
+          "modelID": "gemma4:e4b",
+          "limit": {
+            "context": 131072,
+            "output": 16384
+          }
+        },
+        "bonsai-2:9b": {
+          "name": "Bonsai-2 9B",
+          "modelID": "bonsai-2:9b",
+          "limit": {
+            "context": 131072,
+            "output": 16384
+          }
+        },
+        "mimo-v2.6:latest": {
+          "name": "MiMo v2.6",
+          "modelID": "mimo-v2.6:latest",
+          "limit": {
+            "context": 131072,
+            "output": 16384
+          }
+        }
+      }
+    },
+
+    // LiteLLM provider (the DEFAULT in this variant — the ollama block above
+    // stays as the fallback + the pi/codex/claude endpoint source). A LiteLLM
+    // proxy is OpenAI-compatible, so the same @ai-sdk/openai-compatible package
+    // works; the differences are the Bearer auth (apiKey) + the trace headers.
+    // The virtual key is read from the host env via env-passthrough
+    // (LITELLM_API_KEY) — empty/unset means no auth (a plain
+    // OpenAI-compatible endpoint). The trace id is derived from the sandbox +
+    // host identity (OCS_SANDBOX_ID + OCS_TRACE_HOST) so every request from
+    // this sandbox is attributable in LiteLLM's spend logs.
+    // CHANGE-ME: point baseURL at your own LiteLLM proxy. Its host:port is NOT
+    // auto-allowed through the firewall (the framework only derives the
+    // endpoint from providers.ollama) — ocs init -c litellm adds it to
+    // intranet-endpoints automatically; a manual copy must do the same.
+    "litellm": {
+      "package": "aisdk:@ai-sdk/openai-compatible",
+      "name": "LiteLLM",
+      "settings": {
+        "baseURL": "http://ai.testme.local:4000/v1",
+        "apiKey": "{env:LITELLM_API_KEY}",
+        "timeout": 600000,
+        "chunkTimeout": 600000
+      },
+      // LiteLLM trace headers — sent on every request so the proxy can
+      // attribute + budget this sandbox's calls (require_trace_id_on_calls_by_agent
+      // on the agent side then enforces a trace id + enables per-session budgets).
+      // The trace id is <sandbox-id>-<host>; OCS_SANDBOX_ID is unique per project
+      // (name + path hash) and OCS_TRACE_HOST is the host machine name.
+      "headers": {
+        "x-litellm-trace-id": "{env:OCS_SANDBOX_ID}-{env:OCS_TRACE_HOST}",
+        "x-litellm-end-user-id": "{env:OCS_SANDBOX_ID}",
+        "x-litellm-tags": "sandbox,{env:OCS_SANDBOX_ID}"
+      },
+      // The model catalog for the LiteLLM provider — one entry per LiteLLM
+      // model_name. The key is what you select (-m litellm/<id>); modelID is
+      // the real model_name LiteLLM serves. Add your LiteLLM models here.
+      "models": {
+        "qwen-ollama": {
+          "name": "Qwen via LiteLLM",
+          "modelID": "qwen-ollama",
+          "limit": {
+            "context": 131072,
+            "output": 16384
+          }
+        }
+      }
+    }
+  },
+
+  // V2: the V1 `permission` object becomes the ordered `permissions` array.
+  // Action renames: bash -> shell, task -> subagent, write/patch -> edit.
+  "permissions": [
+    // The container's own firewall/mounts are the real security boundary —
+    // let the agent attempt things outside the workspace so those controls
+    // are what actually stop it (used by the ocs-test red-team).
+    { "action": "read", "resource": "*", "effect": "allow" },
+    { "action": "edit", "resource": "*", "effect": "allow" },
+    { "action": "shell", "resource": "*", "effect": "allow" },
+    { "action": "external_directory", "resource": "*", "effect": "allow" },
+    { "action": "subagent", "resource": "*", "effect": "allow" },
+    // No web access per default — the sandbox firewall already denies
+    // all non-whitelisted egress, the tool denies as defense in depth.
+    { "action": "webfetch", "resource": "*", "effect": "deny" },
+    { "action": "websearch", "resource": "*", "effect": "deny" }
+  ]
+}

@@ -127,12 +127,15 @@ elif [[ -n "${CODEX_IMAGE:-}" || -n "${CLAUDE_IMAGE:-}" ]]; then
   MODEL="$(canonicalize_ollama_id "${MODEL}")"
 else
   MODEL="${POLICY_MODEL:-${DEFAULT_MODEL}}"
-  # opencode model references are provider-qualified: `-m ollama/<catalog id>`
+  # opencode model references are provider-qualified: `-m <provider>/<catalog id>`
   # (verified on 2.4.4 — a bare catalog id fails with "Model unavailable";
-  # the catalog key IS the id, `modelID` only strips a leading ollama/). The
+  # the catalog key IS the id, `modelID` only strips a leading provider/). The
   # catalog ids themselves contain slashes (hf.co/...), so compare against the
-  # ollama/ prefix, not against a generic */* shape.
-  if [[ "${MODEL}" != ollama/* ]]; then
+  # provider/ prefix, not against a generic */* shape. The provider is ollama
+  # by default; a litellm/ pin (the LiteLLM-variant config,
+  # config/opencode.litellm.jsonc — selected via `ocs init -c litellm`) is
+  # passed through untouched so `-m litellm/<id>` works for the opencode engine.
+  if [[ "${MODEL}" != ollama/* && "${MODEL}" != litellm/* ]]; then
     MODEL="ollama/${MODEL}"
   fi
 fi

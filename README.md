@@ -83,13 +83,14 @@ All functionality is exposed through the single `ocs` command — `ocs <command>
 
 ### `ocs init <name>`
 
-Creates a new sandbox project at `./sandboxes/<name>/`: interactive config file (`config/opencode-sandbox-config.yaml`), image-profile prompt, `config/opencode.jsonc` (model/provider/permissions), the pre-start hook script, then builds the image on top of the host's precompiled base images (fast — the shared bases are built once per host).
+Creates a new sandbox project at `./sandboxes/<name>/`: interactive config file (`config/opencode-sandbox-config.yaml`), image-profile prompt, `config/opencode.jsonc` (model/provider/permissions — standard variant by default, the LiteLLM variant via `-c|--config litellm`), the pre-start hook script, then builds the image on top of the host's precompiled base images (fast — the shared bases are built once per host).
 
 Scriptable, no prompts:
 
 ```sh
 ocs init -y my-sandbox                               # accept every default
 ocs init -y --dockerfile opencode-full my-sandbox   # pick the profile
+ocs init -y --config litellm my-sandbox             # LiteLLM proxy variant (default provider)
 ocs init -y --no-build my-sandbox                   # skip the build
 ```
 
@@ -155,6 +156,7 @@ A project picks its engine via the `dockerfile:` config key:
 
 - **One config for all engines:** the model catalog and the ollama endpoint live in `config/opencode.jsonc` (`providers.ollama.models` + `providers.ollama.settings.baseURL`). Each engine's model config (pi's `models.json`, codex's `config.toml`, claude's env vars) is **derived from it at door time** — editing the catalog or endpoint takes effect on the next door run without a rebuild.
 - **All engines talk only to your local ollama endpoint** (no auth, no login). pi/codex/claude run offline; opencode additionally denies `webfetch`/`websearch` and all egress is firewall-gated anyway.
+- **Two model-config variants, chosen at `ocs init`** (`-c|--config`): `standard` (default) — `config/opencode.jsonc`, the direct ollama endpoint only, no auth; `litellm` — `config/opencode.litellm.jsonc`, the LiteLLM proxy (OpenAI-compatible, Bearer auth via `LITELLM_API_KEY`, trace headers derived from sandbox + host identity) as the DEFAULT provider, with the ollama block kept as fallback + the pi/codex/claude endpoint source. `ocs init -c litellm` also injects the proxy endpoint into `intranet-endpoints` and the `LITELLM_API_KEY` / `OCS_TRACE_HOST` lines into `env-passthrough`. pi/codex/claude keep talking to the ollama endpoint (they are not LiteLLM-compatible). See [Configuration](#configuration--configopencode-sandbox-configyaml).
 - **pi projects** keep their persistent state in the workspace's `pi-agent/` dir (seeded on first run, then yours to edit); opencode projects use the standard state mount.
 - The pi engine bakes in useful extensions (pi-lens LSP, context-mode, pi-better-edit, ponytail, rpiv-todo, rpiv-ask-user-question, pi-goal-x); extra extensions go into `pi-plugins:` (baked at build time).
 - The **`opencode-full` profile** additionally bakes the community LSP plugin + the pyright reference server, and the shared `config/opencode.jsonc` template wires both in (`plugins:` + `lsp:` block) — `full` projects get the `lsp` tool (documentSymbol/hover/references/…) and post-edit diagnostics out of the box; `minimal` projects carry no plugin (the config's `plugins:` entry is ignored when the path is absent — verified: opencode starts cleanly).
@@ -184,6 +186,9 @@ agent-dns: deny                  # deny (default) | allow — see Network isolat
 
 env-passthrough:                 # host env vars forwarded at start (for secrets)
   ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}   # ${…} = host env expansion (v0.34)
+  # LITELLM_API_KEY: ${LITELLM_API_KEY}     # Bearer key for the litellm provider
+  #                                         # (`ocs init -c litellm` injects both uncommented)
+  # OCS_TRACE_HOST: ${OCS_TRACE_HOST}       # host name in the litellm trace headers
 
 env-literal:                     # static values written directly into the container
   SQL_HOST: db.internal.example.com
@@ -219,6 +224,7 @@ Key details (all validated at `ocs rebuild` with a clear error on a bad value):
 - **`env-literal`** — static non-secret values written literally into the container env (e.g. a SQL host/port). Delivered through the same `0600` env-file channel; duplicate keys auto-suffix (`KEY`, `KEY_1`, `KEY_2`, …).
 - **`volume-mounts` / `read-only-mounts`** — extra host dirs; `$VAR` in host paths is expanded from the host environment. The workspace stays the single writable dir.
 - **`model:` endpoint + catalog** live in `config/opencode.jsonc` — the single source for all engines. The endpoint host may be an IPv4 literal or a hostname (resolved host-side, pinned via `--add-host`); its host:port is auto-allowed through the firewall.
+- **LiteLLM variant (opt-in, opencode only)** — `ocs init -c|--config litellm` copies `config/opencode.litellm.jsonc` (instead of the standard `config/opencode.jsonc`): a `providers.litellm` block (OpenAI-compatible proxy: `baseURL`, Bearer auth via `apiKey: "{env:LITELLM_API_KEY}"`, trace headers `x-litellm-*` derived from `OCS_SANDBOX_ID` + `OCS_TRACE_HOST`) with the default model pin on `litellm/<catalog id>`; `enabled_providers: ["ollama", "litellm"]` loads both, and the ollama block stays as fallback + the pi/codex/claude endpoint source. The init also injects the proxy's host:port into `intranet-endpoints` and `LITELLM_API_KEY: ${LITELLM_API_KEY}` + `OCS_TRACE_HOST: ${OCS_TRACE_HOST}` into `env-passthrough` (both `${…}` host-env expansion; unset host env → skipped + logged). A manual copy of the variant must do the same two yaml edits (the framework derives the firewall endpoint from `providers.ollama` only).
 
 ### Per-project policy
 
@@ -270,6 +276,8 @@ opencode-sandbox/
 ├── ocs                    # single entry point (init/rebuild/start/tui/run/plan/test/…)
 ├── bin/                   # the ocs-* implementations + shared library
 ├── config/                # project config templates + the Dockerfile profiles
+│   ├── opencode.jsonc           # standard model config (ollama only — the default)
+│   ├── opencode.litellm.jsonc   # LiteLLM-variant model config (ocs init -c litellm)
 │   ├── base.Dockerfile    # ocs-base — neutral shared base (packages, dev user, glab, jq)
 │   └── Dockerfile.*       # image profiles (one per engine/profile + the reserved test one)
 ├── docker/                # entrypoint.sh + squid.conf (copied into the build context)
