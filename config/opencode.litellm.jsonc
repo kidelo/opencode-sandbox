@@ -36,14 +36,23 @@
     "todo": true
   },
 
-  // The community LSP plugin (christensenjairus/opencode-v2-lsp-support),
-  // baked into ocs-opencode-full at /opt/ocs/opencode-v2-lsp-support/:
-  // registers the V1-style `lsp` tool (documentSymbol, hover, references,
-  // …) and appends post-edit diagnostics. Only the `full` profile carries
-  // the bake; the minimal image has no plugin at that path — verified:
-  // opencode 2.4.4 starts cleanly with an unresolvable plugins entry, so
-  // the wiring is safe for every profile.
-  "plugins": ["file:///opt/ocs/opencode-v2-lsp-support"],
+  // Two community plugins, both baked into ocs-opencode-full:
+  // - opencode-v2-lsp-support (christensenjairus): the V1-style `lsp` tool +
+  //   post-edit diagnostics (pyright reference server);
+  // - opencode-plugin-litellm (yuseferi/opencode-litellm): LiteLLM proxy
+  //   support — dynamic model discovery from the proxy's /v1/models (+
+  //   /v1/model/info when available) on top of the static catalog below,
+  //   Bearer auth from LITELLM_API_KEY (env-passthrough), trace headers on
+  //   every request.
+  // Only the `full` profile carries the bakes; the minimal image has no
+  // plugin at those paths — verified: opencode 2.4.4 logs a WARN and starts
+  // cleanly with an unresolvable plugins entry, so the wiring is safe for
+  // every profile (the static models catalog is the minimal-profile safety
+  // net; the plugin only ADDS discovered models on top of it).
+  "plugins": [
+    "file:///opt/ocs/opencode-v2-lsp-support",
+    "file:///opt/ocs/opencode-plugin-litellm"
+  ],
 
   // The plugin reads this V1-shaped `lsp` map itself (OpenCode V2 ships no
   // runtime `lsp:` config — a bare block is ignored without the plugin).
@@ -190,6 +199,11 @@
       // The model catalog for the LiteLLM provider — one entry per LiteLLM
       // model_name. The key is what you select (-m litellm/<id>); modelID is
       // the real model_name LiteLLM serves. Add your LiteLLM models here.
+      // On the `full` profile the baked opencode-plugin-litellm additionally
+      // auto-discovers the proxy's models at runtime (they are injected on
+      // top of this static map — entries defined here win over discovered
+      // ones with the same key). This catalog stays the safety net for the
+      // minimal profile (no Node → no plugin → no discovery).
       "models": {
         "qwen-ollama": {
           "name": "Qwen via LiteLLM",

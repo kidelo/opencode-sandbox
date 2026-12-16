@@ -146,6 +146,25 @@ are not LiteLLM-compatible and keep talking to the ollama endpoint).
   project's yaml; a manual copy of the variant must do the same by hand.
   The litellm catalog is opencode-only metadata: pi/codex/claude keep
   reading `providers.ollama` (they are not LiteLLM-compatible).
+- **Dynamic model discovery (v0.39):** the variant's `plugins:` list also
+  carries `"file:///opt/ocs/opencode-plugin-litellm"` (the community
+  `opencode-plugin-litellm` npm package, baked into `ocs-opencode-full` from
+  a pinned SHA-verified tarball — `config/plugin-litellm.tar.gz`, fetched by
+  `ocs rebuild` when missing; the reuse key is the
+  `ocs-opencode-full-litellm` label). At startup the plugin queries the
+  proxy's `/v1/models` (+ `/v1/model/info` when available) and registers
+  every proxy model under the `litellm` provider — on top of the static
+  `providers.litellm.models` catalog (catalog entries win over discovered
+  ones with the same key; the plugin preserves the configured
+  `aisdk:@ai-sdk/openai-compatible` package and the `/v1` baseURL — its
+  `normalizeBaseURL` strips a trailing `/v1` for discovery). Discovery auth
+  reads `process.env.LITELLM_API_KEY` directly (belt-and-suspenders with the
+  `{env:}` placeholder, which opencode resolves at request time). The plugin
+  needs a **Node runtime on PATH** (empirically verified: without one it
+  fails to load silently) — only `ocs-opencode-full` bakes Node; the minimal
+  image logs a WARN for the unresolvable plugins entry and starts cleanly,
+  and the static catalog is the safety net there. When the proxy is
+  unreachable the plugin degrades gracefully ("No LiteLLM proxy found").
 
 ## Why the transforms exist
 

@@ -83,4 +83,27 @@ RUN chmod a+r /opt/ocs/opencode-v2-lsp-support.tar.gz \
     && chmod a+r /opt/ocs/opencode-v2-lsp-support/src/*.ts \
     && chmod a+r /opt/ocs/opencode-v2-lsp-support/*.ts
 
+# --- community LiteLLM plugin (opencode-specific, SHA-checked) ---------------
+# Build arg: SHA256 of the pinned LiteLLM plugin tarball ("none" = skip the
+# integrity check — see AGENTS.md "OpenCode LiteLLM plugin"). The tarball has
+# a single top-level dir `opencode-plugin-litellm/` (repacked by
+# ensure_litellm_plugin_tarball from the npm `package/` layout — same pattern
+# as the LSP plugin above), so it is extracted without --strip-components.
+# Only the `full` profile carries this bake (the plugin needs a Node runtime
+# on PATH — verified empirically); the minimal image logs a WARN and ignores
+# the unresolvable plugins entry (the litellm template's static models catalog
+# is the safety net there).
+ARG LITELLM_SHA256="none"
+COPY plugin-litellm.tar.gz /opt/ocs/opencode-plugin-litellm.tar.gz
+RUN chmod a+r /opt/ocs/opencode-plugin-litellm.tar.gz \
+    && if [ "${LITELLM_SHA256}" != "none" ]; then \
+          printf '%s  %s\n' "${LITELLM_SHA256}" /opt/ocs/opencode-plugin-litellm.tar.gz \
+            | sha256sum -c - ; \
+        else \
+          echo "WARNING: LITELLM_SHA256 unset — plugin installed WITHOUT integrity check (see AGENTS.md)"; \
+        fi \
+    && tar -xzf /opt/ocs/opencode-plugin-litellm.tar.gz -C /opt/ocs \
+    && rm /opt/ocs/opencode-plugin-litellm.tar.gz \
+    && chmod -R a+r /opt/ocs/opencode-plugin-litellm
+
 WORKDIR ${WORKSPACE_DIR}

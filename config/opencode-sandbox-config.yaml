@@ -122,7 +122,12 @@ intranet-endpoints:
   # passthrough automatically): your LiteLLM proxy endpoint must be listed
   # here — the framework only auto-derives the endpoint from providers.ollama,
   # the litellm provider's baseURL is NOT auto-allowed (it must match
-  # opencode.litellm.jsonc's providers.litellm.settings.baseURL).
+  # opencode.litellm.jsonc's providers.litellm.settings.baseURL). The
+  # litellm-variant config also loads the baked opencode-plugin-litellm
+  # (ocs-opencode-full only — needs Node on PATH): it auto-discovers the
+  # proxy's models at startup on top of the static providers.litellm.models
+  # catalog; unreachable proxy -> the plugin degrades gracefully and the
+  # static catalog stays the only source.
   # - ai.testme.local:4000
 
 # Env vars forwarded into the container (v0.34 — mixed modes).

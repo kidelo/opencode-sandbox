@@ -871,7 +871,8 @@ fi
 #   ocs-opencode-full     from config/opencode-full.Dockerfile    (ocs-full +
 #                                                              opencode CLI +
 #                                                              community LSP
-#                                                              plugin)
+#                                                              plugin + community
+#                                                              LiteLLM plugin)
 #   ocs-pi-minimal        from config/pi-minimal.Dockerfile    (ocs-base + Node +
 #                                                              pi + extensions)
 #   ocs-pi-full           from config/pi.Dockerfile            (ocs-full + Node +
@@ -916,7 +917,7 @@ fi
 # re-bakes it too. The codex/claude chains work the same way
 # (OCS_CODEX_BASE_DEPS / OCS_CLAUDE_BASE_DEPS + the *-full
 # ocs-<engine>-upstream-api stamp).
-OCS_BASE_API="23"
+OCS_BASE_API="24"
 # Single source of the glab (GitLab CLI) bake pinned into ocs-base
 # (config/base.Dockerfile). GLAB_VERSION is the release tag; GLAB_SHA256 is
 # the sha256 of the pinned linux_amd64 .deb fetched from the GitLab generic
@@ -927,6 +928,18 @@ OCS_BASE_API="23"
 # OCS_BASE_API is untouched.
 GLAB_VERSION="1.135.0"
 GLAB_SHA256="e2eba0ce951b1cdf96b7f7b5a81a6048df38f7ee9b62013c771cfbf9c8302a05"
+# Single source of the LiteLLM plugin bake pinned into ocs-opencode-full
+# (config/opencode-full.Dockerfile). LITELLM_PLUGIN_VERSION is the npm release
+# tag; LITELLM_PLUGIN_SHA256 is the sha256 of the RAW npm registry tarball
+# (the pinned release artifact — ensure_litellm_plugin_tarball() verifies it
+# against the fetched file BEFORE repacking; the Dockerfile separately runs
+# `sha256sum -c` against the sha of the REPACKED tarball in the build context
+# — a different value by construction — unless the arg is "none"). Bump BOTH
+# whenever the bake changes; the version is stamped as part of the
+# ocs-opencode-full-litellm reuse key ("<version>:<sha>") so a plugin-only
+# change re-bakes ocs-opencode-full even when OCS_BASE_API is untouched.
+LITELLM_PLUGIN_VERSION="1.13.0"
+LITELLM_PLUGIN_SHA256="3649c364a69b2b843775228234d0d4585491e9c7fb3101b4603c0f6ecae06e30"
 OPENCODE_BUILD_VERSION="2.4.4"
 # Single source of the pi-bake stack version (stamped as the ocs-pi-deps label
 # and checked in the pi-base reuse keys): the pi CLI + extra plugins baked
@@ -1002,7 +1015,8 @@ ensure_base_image() {
   local tag="${1:?base image name is required}"
   local dockerfile="${2:?base Dockerfile path is required}"
   local lsp_sha="${3:-}"
-  local base_uid="" base_gid="" base_api="" base_locale="" base_lsp_sha="" base_glab=""
+  local litellm_sha="${4:-}"
+  local base_uid="" base_gid="" base_api="" base_locale="" base_lsp_sha="" base_litellm_sha="" base_glab=""
   # `|| true`: inspect exits non-zero when the base image does not exist YET —
   # that is exactly the first-build case, not an error. (A bare assignment
   # with a failing command substitution would abort the script under set -e.)
@@ -1013,11 +1027,14 @@ ensure_base_image() {
   # different locale set is stale, so the set is part of the reuse check.
   base_locale="$("${CONTAINER_RUNTIME}" image inspect --format '{{index .Config.Labels "ocs-base-locale"}}' "${tag}" 2>/dev/null)" || true
   # ocs-opencode-full stamps the sha256 of the LSP plugin tarball
-  # (config/plugin.tar.gz — see ensure_lsp_plugin_tarball) — a plugin-tarball
-  # change must re-bake the base (the Dockerfile runs `sha256sum --check`
-  # when the LSP_SHA256 build arg is set).
+  # (config/plugin.tar.gz — see ensure_lsp_plugin_tarball) and the sha256 of
+  # the LiteLLM plugin tarball (config/plugin-litellm.tar.gz — see
+  # ensure_litellm_plugin_tarball) — a plugin-tarball change must re-bake the
+  # base (the Dockerfile runs `sha256sum --check` when the *_SHA256 build arg
+  # is set).
   if [[ "${tag}" == "ocs-opencode-full" ]]; then
     base_lsp_sha="$("${CONTAINER_RUNTIME}" image inspect --format '{{index .Config.Labels "ocs-opencode-full-lsp"}}' "${tag}" 2>/dev/null)" || true
+    base_litellm_sha="$("${CONTAINER_RUNTIME}" image inspect --format '{{index .Config.Labels "ocs-opencode-full-litellm"}}' "${tag}" 2>/dev/null)" || true
   fi
   # ocs-base stamps the glab bake version + sha ("<version>:<sha>") as its
   # reuse key — a glab-only change re-bakes ocs-base even when OCS_BASE_API
@@ -1027,6 +1044,7 @@ ensure_base_image() {
   fi
   if [[ "${base_uid}" == "${USER_ID}" && "${base_gid}" == "${GROUP_ID}" && "${base_api}" == "${OCS_BASE_API}" && "${base_locale}" == "${HOST_LOCALES}|${HOST_LOCALE_DEFAULT}" ]]; then
     if [[ "${tag}" != "ocs-opencode-full" || "${base_lsp_sha}" == "${lsp_sha:-none}" ]] \
+       && [[ "${tag}" != "ocs-opencode-full" || "${base_litellm_sha}" == "${LITELLM_PLUGIN_VERSION}:${litellm_sha:-none}" ]] \
        && { [[ "${tag}" != "ocs-base" ]] || [[ "${base_glab}" == "${GLAB_VERSION}:${GLAB_SHA256}" ]]; }; then
       echo "  ✓ Reusing precompiled base image '${tag}' — skipping its shared layers"
       return 0
@@ -1049,6 +1067,18 @@ ensure_base_image() {
       --label "ocs-opencode-full-lsp=${lsp_sha:-none}"
     )
   fi
+  # ocs-opencode-full also bakes the LiteLLM plugin tarball (config/
+  # plugin-litellm.tar.gz): the LITELLM_SHA256 build arg enables the
+  # Dockerfile's `sha256sum -c`; the "<version>:<sha>" label is the reuse key
+  # (a plugin-only change re-bakes ocs-opencode-full even without an
+  # OCS_BASE_API bump — the glab-bake pattern).
+  local _litellm_flags=()
+  if [[ "${tag}" == "ocs-opencode-full" ]]; then
+    _litellm_flags+=(
+      --build-arg "LITELLM_SHA256=${litellm_sha:-none}"
+      --label "ocs-opencode-full-litellm=${LITELLM_PLUGIN_VERSION}:${litellm_sha:-none}"
+    )
+  fi
   # ocs-base bakes glab from the pinned GitLab release .deb (config/
   # base.Dockerfile): pass GLAB_VERSION + GLAB_SHA256 as build args (the
   # Dockerfile runs `sha256sum -c` unless the sha is "none") and stamp the
@@ -1068,6 +1098,7 @@ ensure_base_image() {
     --build-arg "OCS_LOCALES=${HOST_LOCALES}" \
     --build-arg "OCS_DEFAULT_LOCALE=${HOST_LOCALE_DEFAULT}" \
     ${_lsp_flags[@]+"${_lsp_flags[@]}"} \
+    ${_litellm_flags[@]+"${_litellm_flags[@]}"} \
     ${_glab_flags[@]+"${_glab_flags[@]}"} \
     --label "ocs-base-uid=${USER_ID}" \
     --label "ocs-base-gid=${GROUP_ID}" \
@@ -1136,7 +1167,94 @@ ensure_lsp_plugin_tarball() {
   printf '%s\n' "${sha}"
 }
 
-# --- pi bases (precompiled, on the SAME neutral bases) ----------------------
+# --- LiteLLM plugin tarball (ocs-opencode-full only) ---------------------------
+# config/opencode-full.Dockerfile does `COPY plugin-litellm.tar.gz` — the
+# community LiteLLM plugin (npm package `opencode-plugin-litellm`;
+# github.com/yuseferi/opencode-litellm — dynamic model discovery for LiteLLM
+# proxies in OpenCode V2, loads the TypeScript source directly; baked under
+# /opt/ocs/opencode-plugin-litellm). The tarball must be in the build context
+# (config/). This fetches it when missing and returns the sha256 of the final
+# config/plugin-litellm.tar.gz (both paths return the sha — the fetch path
+# computes it after repacking, the existing-file path after validation). The
+# npm tarball packs everything under a top-level `package/` dir (npm
+# convention),
+# so this repacks it under the fixed dir name `opencode-plugin-litellm/` —
+# the Dockerfile then extracts it WITHOUT --strip-components (the tarball's
+# own top-level dir becomes /opt/ocs/opencode-plugin-litellm — the same
+# pattern as the LSP plugin above). LITELLM_PLUGIN_SHA256 is the sha256 of
+# the RAW registry tarball (the pinned release artifact) — the integrity
+# check runs against the FETCHED file before repacking; the repacked tarball
+# gets a different sha (gzip nondeterminism + the renamed top-level dir), so
+# it is NOT compared against the pin. When config/plugin-litellm.tar.gz
+# already exists, its layout is validated (top-level
+# opencode-plugin-litellm/ with src/index.ts) instead — a hand-placed
+# tarball's content is the operator's responsibility, like the LSP plugin.
+LITELLM_PLUGIN_SOURCE_URL="https://registry.npmjs.org/opencode-plugin-litellm/-/opencode-plugin-litellm-${LITELLM_PLUGIN_VERSION}.tgz"
+
+ensure_litellm_plugin_tarball() {
+  local tfile="${SANDBOX_HOME}/config/plugin-litellm.tar.gz"
+  local sha
+  if [[ -f "${tfile}" ]]; then
+    # Layout-validate an existing tarball. NOTE: the listing is read via a
+    # command substitution — piping `tar | head` into `grep -q` trips the
+    # script's `pipefail` (grep -q exits on the first match, tar then dies of
+    # SIGPIPE → the whole pipeline returns 141 and `set -e` aborts the script).
+    local listing first_line
+    listing="$(tar -tzf "${tfile}" 2>/dev/null)" || true
+    first_line="${listing%%$'\n'*}"
+    if [[ "${first_line}" != "opencode-plugin-litellm/" ]]; then
+      echo "ERROR: existing plugin-litellm.tar.gz has an unexpected layout (expected a top-level 'opencode-plugin-litellm/' dir — repack it: tar -czf plugin-litellm.tar.gz opencode-plugin-litellm)." >&2
+      return 1
+    fi
+    if ! printf '%s\n' "${listing}" | grep -q '^opencode-plugin-litellm/src/index\.ts$'; then
+      echo "ERROR: existing plugin-litellm.tar.gz is missing src/index.ts (unexpected layout)." >&2
+      return 1
+    fi
+    sha="$(sha256sum "${tfile}" | awk '{print $1}')"
+    printf '%s\n' "${sha}"
+    return 0
+  fi
+  echo "Fetching the LiteLLM plugin tarball (${LITELLM_PLUGIN_SOURCE_URL}) ..." >&2
+  local tmp
+  tmp="$(mktemp -d)"
+  if ! curl -fsSL --max-time 120 "${LITELLM_PLUGIN_SOURCE_URL}" -o "${tmp}/src.tgz" 2>/dev/null \
+     || [[ ! -s "${tmp}/src.tgz" ]]; then
+    echo "ERROR: could not fetch the LiteLLM plugin tarball (see ${LITELLM_PLUGIN_SOURCE_URL})." >&2
+    echo "       Place a plugin-litellm.tar.gz (a top-level dir 'opencode-plugin-litellm/') into config/ and re-run." >&2
+    rm -rf "${tmp}"
+    return 1
+  fi
+  # Integrity: verify the RAW registry tarball against the pinned sha BEFORE
+  # repacking (the repacked file's sha is different by construction — gzip
+  # nondeterminism + the renamed top-level dir — so it is never compared).
+  sha="$(sha256sum "${tmp}/src.tgz" | awk '{print $1}')"
+  if [[ "${sha}" != "${LITELLM_PLUGIN_SHA256}" ]]; then
+    echo "ERROR: fetched tarball sha ${sha:0:12}... != pinned ${LITELLM_PLUGIN_SHA256:0:12}... (registry content changed?)." >&2
+    echo "       Remove config/plugin-litellm.tar.gz and re-run after updating LITELLM_PLUGIN_SHA256 in this script." >&2
+    rm -rf "${tmp}"
+    return 1
+  fi
+  if ! tar -xzf "${tmp}/src.tgz" -C "${tmp}" 2>/dev/null \
+     || [[ ! -f "${tmp}/package/src/index.ts" ]]; then
+    echo "ERROR: fetched LiteLLM plugin tarball has an unexpected layout (expected a 'package/' dir with src/index.ts)." >&2
+    echo "       Place a correctly packed plugin-litellm.tar.gz into config/ and re-run." >&2
+    rm -rf "${tmp}"
+    return 1
+  fi
+  if ! mv "${tmp}/package" "${tmp}/opencode-plugin-litellm"; then
+    echo "ERROR: could not repack the LiteLLM plugin dir." >&2
+    rm -rf "${tmp}"
+    return 1
+  fi
+  if ! tar -czf "${tfile}" -C "${tmp}" opencode-plugin-litellm; then
+    echo "ERROR: could not write ${tfile}." >&2
+    rm -rf "${tmp}"
+    return 1
+  fi
+  sha="$(sha256sum "${tfile}" | awk '{print $1}')"
+  rm -rf "${tmp}"
+  printf '%s\n' "${sha}"
+}
 # The pi profiles build two precompiled bases of their own, both layered on
 # the NEUTRAL shared bases:
 #   ocs-pi-minimal — FROM ocs-base + the pi bake (Node, pi-agent tree, extensions)
@@ -1428,7 +1546,8 @@ case "${DOCKERFILE_NAME}" in
     ensure_base_image "ocs-base" "${SANDBOX_HOME}/config/base.Dockerfile"
     ensure_base_image "ocs-full" "${SANDBOX_HOME}/config/opencode-base.Dockerfile"
     _lsp_sha="$(ensure_lsp_plugin_tarball)"
-    ensure_base_image "ocs-opencode-full" "${SANDBOX_HOME}/config/opencode-full.Dockerfile" "${_lsp_sha}"
+    _litellm_sha="$(ensure_litellm_plugin_tarball)"
+    ensure_base_image "ocs-opencode-full" "${SANDBOX_HOME}/config/opencode-full.Dockerfile" "${_lsp_sha}" "${_litellm_sha}"
     ;;
   *)
     ensure_base_image "ocs-base" "${SANDBOX_HOME}/config/base.Dockerfile"
