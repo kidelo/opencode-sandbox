@@ -399,10 +399,12 @@ else
     echo "  Skipped."
   fi
 fi
-# LiteLLM variant: the proxy endpoint is NOT auto-derived into
-# intranet-endpoints (that reads providers.ollama only) — inject the
-# endpoint + the LITELLM_API_KEY / OCS_TRACE_HOST passthrough lines into
-# the new project's yaml (idempotent).
+# LiteLLM variant: inject the proxy endpoint + the LITELLM_API_KEY /
+# OCS_TRACE_HOST passthrough lines into the new project's yaml (idempotent).
+# Belt-and-suspenders for the firewall: the endpoint derivation reads
+# providers.ollama (or falls back to providers.litellm.settings.baseURL
+# when the ollama block is absent — opencode only), but a manual copy
+# whose proxy differs from the ollama endpoint still needs this entry.
 if [[ "${variant}" == "litellm" && -f "${JSONC_FILE}" ]]; then
   lt_url="$(litellm_base_url "${JSONC_FILE}" || true)"
   if [[ -n "${lt_url}" ]]; then

@@ -137,15 +137,25 @@ are not LiteLLM-compatible and keep talking to the ollama endpoint).
   `litellm/<catalog id>` (the ollama block stays as fallback); a LiteLLM
   model is selected as `litellm/<catalog id>` (`ocs run` passes a
   `litellm/`-prefixed pin through untouched — `bin/ocs-run` only prepends
-  `ollama/` when the pin has no provider prefix). The variant keeps a full
-  `providers.ollama` block on purpose — every derivation reads it.
-- The proxy endpoint is NOT auto-derived into the firewall allowlist (that
-  path reads `providers.ollama.settings.baseURL` only) — `ocs init -c
-  litellm` injects its host:port into `intranet-endpoints` (+ the
-  `LITELLM_API_KEY` / `OCS_TRACE_HOST` `env-passthrough` lines) into the new
-  project's yaml; a manual copy of the variant must do the same by hand.
-  The litellm catalog is opencode-only metadata: pi/codex/claude keep
-  reading `providers.ollama` (they are not LiteLLM-compatible).
+  `ollama/` when the pin has no provider prefix). The shipped variant keeps a
+  full `providers.ollama` block (fallback + the pi/codex/claude endpoint
+  source), but an opencode project may drop it: the endpoint derivation
+  (`jsonc_config_field baseURL` in `bin/shared`) then falls back to
+  `providers.litellm.settings.baseURL` WITH a warning — pi/codex/claude stay
+  strict (their catalog transforms still require `providers.ollama.models`).
+- The proxy endpoint reaches the firewall allowlist via the same derivation
+  path as any model endpoint: the `providers.ollama` host:port when the block
+  is kept, the litellm fallback baseURL when it is dropped (both auto-allowed).
+  `ocs init -c litellm` additionally injects the proxy host:port into
+  `intranet-endpoints` (+ the `LITELLM_API_KEY` / `OCS_TRACE_HOST`
+  `env-passthrough` lines) into the new project's yaml — belt-and-suspenders
+  for a manual copy whose proxy differs from the ollama baseURL, and the
+  required step when the yaml's endpoint should be the proxy. A manual copy
+  of the variant must do those yaml edits by hand. The litellm catalog is
+  opencode-only metadata: pi/codex/claude keep reading `providers.ollama`
+  (they are not LiteLLM-compatible). A self-signed / internal-CA proxy cert
+  is trusted via the `insecure-tls:` knob (`NODE_TLS_REJECT_UNAUTHORIZED=0`
+  for every door process — see the README's "Extra hardening" table).
 - **Dynamic model discovery (v0.39):** the variant's `plugins:` list also
   carries `"file:///opt/ocs/opencode-plugin-litellm"` (the community
   `opencode-plugin-litellm` npm package, baked into `ocs-opencode-full` from

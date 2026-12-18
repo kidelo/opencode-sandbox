@@ -474,6 +474,21 @@ if [[ -s /etc/ocs-env.txt ]]; then
 fi
 
 # ---------------------------------------------------------------------------
+# `insecure-tls:` knob (opt-in, default off) — trust ALL TLS certificates.
+# When OCS_INSECURE_TLS=on, Node's TLS layer stops rejecting untrusted chains
+# (self-signed / internal-CA model endpoints, e.g. a self-signed LiteLLM
+# proxy). The env var is read by Node (undici fetch — the LiteLLM plugin's
+# transport — and any other Node TLS client) and inherited by every door
+# process via the gosu dev drop below. SECURITY: this removes the cert
+# validation for EVERY Node connection in the container — a deliberate
+# opt-in for trusted private networks, not a default.
+# ---------------------------------------------------------------------------
+if [[ "${OCS_INSECURE_TLS:-off}" == "on" ]]; then
+  export NODE_TLS_REJECT_UNAUTHORIZED=0
+  echo ">> insecure-tls: on — NODE_TLS_REJECT_UNAUTHORIZED=0 (all TLS cert validation disabled)"
+fi
+
+# ---------------------------------------------------------------------------
 # Start OpenCode as the dev user (gosu drops root, env is inherited).
 # - OPCODE_CMD set: run that command (used by ocs-interactive / ocs-run, which
 #   pin the model themselves), e.g. OPCODE_CMD='opencode' for the interactive TUI.

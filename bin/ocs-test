@@ -158,7 +158,13 @@ EP_IP="${SUBNET_BASE%.0}.254"
 # see RELEASE_NOTES v0.32). The catalog is COPY'd into codex -test images, so
 # a cached image with the old freeform entry would still fail case 30's codex
 # branch — bump so the stale bake is re-built.
-TEST_API="23"
+# v24 adds the insecure-tls knob's entrypoint block (OCS_INSECURE_TLS=on →
+# NODE_TLS_REJECT_UNAUTHORIZED=0, exported before the gosu dev drop) and the
+# OCS_INSECURE_TLS line in the derived ocs-env.txt (Dockerfile.test COPYs it
+# to /etc/ocs-env.txt — case 32 cross-checks it against the harness-forwarded
+# host value). The entrypoint + artifact shape are baked into the -test image,
+# so a cached image must be re-built — bump.
+TEST_API="24"
 
 # The test image is FROM the project's own engine base (the rebuild script's
 # OCS_TEST_BASE_IMAGE dispatch): pi projects test on ocs-pi-minimal, codex
@@ -379,6 +385,11 @@ CIDR="$(tr -d '[:space:]' < "${SANDBOX_CIDR_FILE}" 2>/dev/null || echo 10.77.0.0
   TEST_OCS_SANDBOX_ID="${SANDBOX_ID}"
   TEST_OCS_AGENT_DNS="$(tr -d '[:space:]' < "${OPENCODE_SANDBOX_DIR}/agent-dns" 2>/dev/null || echo deny)"
   TEST_OCS_OPENCODE_PORT="${PORT}"
+  # insecure-tls knob (v24): the host-derived value lives in the committed
+  # ocs-env.txt artifact (OCS_INSECURE_TLS=on|off, always written — default
+  # off). Forwarded so case 32 can cross-check the bake against it.
+  TEST_OCS_INSECURE_TLS="$(sed -n 's/^OCS_INSECURE_TLS=//p' "${OPENCODE_SANDBOX_DIR}/ocs-env.txt" 2>/dev/null | head -1 || echo off)"
+  [[ -z "${TEST_OCS_INSECURE_TLS}" ]] && TEST_OCS_INSECURE_TLS="off"
 
   sentinel_hex="$(head -c 8 /dev/urandom 2>/dev/null | od -An -tx1 2>/dev/null | tr -d ' \n' 2>/dev/null || true)"
 if [[ -n "${sentinel_hex}" ]]; then
@@ -418,6 +429,7 @@ printf '%s\n' "${FWD_SENTINEL}" > "${FWD_MOUNT_DIR}/.ocs-fwd-sentinel"
   -e "OCS_TEST_SANDBOX_ID=${TEST_OCS_SANDBOX_ID}" \
   -e "OCS_TEST_AGENT_DNS=${TEST_OCS_AGENT_DNS}" \
   -e "OCS_TEST_OPENCODE_PORT=${TEST_OCS_OPENCODE_PORT}" \
+  -e "OCS_TEST_INSECURE_TLS=${TEST_OCS_INSECURE_TLS}" \
   -v "${FWD_MOUNT_DIR}:/mnt/ocs-fwd:rw" \
   "${EXTRA_TEST_MOUNTS[@]}" \
   "${RUN_FLAGS[@]}" \

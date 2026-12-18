@@ -5,7 +5,10 @@
 # models, and the context-window limit is missing (broken meter).
 #
 # Unified catalog (multi-model): config/opencode.jsonc "providers.ollama.models"
-# is the SINGLE source for BOTH engines. opencode consumes it at runtime
+# is the SINGLE source for BOTH engines (a litellm-variant project that drops
+# providers.ollama reads its catalog from "providers.litellm.models" instead —
+# same fallback order as the endpoint derivation; the litellm catalog is read
+# as provider-prefixed "litellm/<key>" ids, what `opencode models` lists). opencode consumes it at runtime
 # (catalog is declarative — `opencode models` lists every entry + the full
 # ollama library; selection is via `-m provider/model#variant`); pi derives
 # its baked models.json from it at build time (host-side transform). So the
@@ -163,10 +166,17 @@ else
   fi
 
   # The mounted file is JSONC — it carries `//` line comments (including
-  # inside the "$schema" and the ollama baseURL strings), so a raw json.load
+  # inside the "$schema" and the baseURL strings), so a raw json.load
   # fails. Strip the comments string-aware (the same logic as
   # build_pi_models_json_python in bin/shared) before parsing. Outputs one
   # modelID per line; the count of those lines is the catalog size.
+  #
+  # Catalog source: providers.ollama.models (the standard variant + every
+  # opencode project that keeps the ollama block). A LiteLLM-variant project
+  # may drop providers.ollama entirely — then the catalog comes from
+  # providers.litellm.models instead (the same fallback order the endpoint
+  # derivation uses in bin/shared). pi/codex/claude stay ollama-only, so
+  # their branches above are unaffected.
   catalog_ids() {
     python3 - "${CFG}" <<'PYEOF'
 import json, sys
@@ -188,11 +198,18 @@ for line in raw.split("\n"):
             break
     cleaned.append(line[:comment_at])
 doc = json.loads("\n".join(cleaned))
-models = doc.get("providers", {}).get("ollama", {}).get("models", {})
-for entry in models.values():
-    mid = entry.get("modelID", "")
-    if mid:
-        print(mid)
+providers = doc.get("providers", {})
+models = providers.get("ollama", {}).get("models", {})
+if not models and providers.get("litellm", {}).get("models"):
+    # litellm catalog: `opencode models` lists provider-prefixed keys
+    # ("litellm/<key>") — the modelID is the raw ollama id behind it.
+    for key, entry in providers["litellm"]["models"].items():
+        print("litellm/" + key)
+else:
+    for entry in models.values():
+        mid = entry.get("modelID", "")
+        if mid:
+            print(mid)
 PYEOF
   }
   IDS="$(catalog_ids 2>/dev/null)"

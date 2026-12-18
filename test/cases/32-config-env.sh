@@ -51,7 +51,10 @@ baked_value() {
 
 # The always-set keys must carry the harness-forwarded host-side values
 # (derivation <-> bake sync — a mismatch means a stale image bake).
-for pair in "OCS_SANDBOX_ID:${OCS_TEST_SANDBOX_ID:-}" "OCS_AGENT_DNS:${OCS_TEST_AGENT_DNS:-}" "OCS_OPENCODE_PORT:${OCS_TEST_OPENCODE_PORT:-}"; do
+# OCS_INSECURE_TLS is always written (default off) and forwarded since the
+# v24 harness — an empty host value means ocs-test predates the forwarding
+# (the fail() below covers it); a mismatch means a stale image bake.
+for pair in "OCS_SANDBOX_ID:${OCS_TEST_SANDBOX_ID:-}" "OCS_AGENT_DNS:${OCS_TEST_AGENT_DNS:-}" "OCS_OPENCODE_PORT:${OCS_TEST_OPENCODE_PORT:-}" "OCS_INSECURE_TLS:${OCS_TEST_INSECURE_TLS:-}"; do
   key="${pair%%:*}"
   want="${pair#*:}"
   if [[ -z "${want}" ]]; then

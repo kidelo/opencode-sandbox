@@ -249,7 +249,10 @@ refresh_root_paths "${ROOT_DIR}"
 #   - providers.ollama.settings.baseURL  -> the ollama endpoint every engine
 #     talks to (opencode reads it from the mounted jsonc itself; pi's
 #     models.json, codex's config.toml and claude's ANTHROPIC_BASE_URL are
-#     derived at door time / rebuild and injected with it)
+#     derived at door time / rebuild and injected with it). The LiteLLM
+#     variant may legitimately drop the providers.ollama block — jsonc_base_url
+#     then falls back to providers.litellm.settings.baseURL (opencode-only;
+#     the pi/codex/claude catalog transforms still require the ollama block).
 #   - the top-level "model" pin          -> the default model pin for the CLI
 #     entrypoints (ocs-run / ocs-interactive pin it with -m so no in-session
 #     override is possible)
@@ -313,14 +316,27 @@ except Exception as exc:  # noqa: BLE001
 
 if field == "baseURL":
     ollama = doc.get("providers", {}).get("ollama")
-    if not isinstance(ollama, dict):
-        fail("no 'providers.ollama' object found in config/opencode.jsonc")
-    settings = ollama.get("settings") or {}
-    base_url = settings.get("baseURL")
-    if not base_url or not isinstance(base_url, str):
-        fail("providers.ollama.settings.baseURL is required in config/opencode.jsonc (it is the model endpoint for every engine)")
-    sys.stdout.write(base_url)
-    sys.exit(0)
+    if isinstance(ollama, dict):
+        settings = ollama.get("settings") or {}
+        base_url = settings.get("baseURL")
+        if not base_url or not isinstance(base_url, str):
+            fail("providers.ollama.settings.baseURL is required in config/opencode.jsonc (it is the model endpoint for every engine)")
+        sys.stdout.write(base_url)
+        sys.exit(0)
+    # No providers.ollama block: fall back to the LiteLLM provider's baseURL
+    # (the LiteLLM variant may legitimately drop the ollama block — that is
+    # opencode-only; pi/codex/claude keep failing strictly at their catalog
+    # transform, which still requires providers.ollama.models).
+    litellm = doc.get("providers", {}).get("litellm")
+    if isinstance(litellm, dict):
+        settings = litellm.get("settings") or {}
+        base_url = settings.get("baseURL")
+        if not base_url or not isinstance(base_url, str):
+            fail("providers.ollama is absent and providers.litellm.settings.baseURL is missing — no model endpoint in config/opencode.jsonc")
+        sys.stderr.write("WARNING: no providers.ollama block in config/opencode.jsonc — using providers.litellm.settings.baseURL as the model endpoint (opencode-only; pi/codex/claude projects still require the ollama block)\n")
+        sys.stdout.write(base_url)
+        sys.exit(0)
+    fail("no 'providers.ollama' object found in config/opencode.jsonc (and no providers.litellm fallback)")
 
 if field == "model":
     model = doc.get("model")
@@ -333,8 +349,10 @@ fail("unknown field '%s'" % field)
 PYEOF
 }
 
-# The ollama endpoint (baseURL) for every engine — read from
-# providers.ollama.settings.baseURL in config/opencode.jsonc.
+# The model endpoint (baseURL) for every engine — read from
+# providers.ollama.settings.baseURL in config/opencode.jsonc, falling back to
+# providers.litellm.settings.baseURL when the ollama block is absent (the
+# LiteLLM variant may drop it — opencode-only; pi/codex/claude stay strict).
 jsonc_base_url() {
   jsonc_config_field baseURL
 }
@@ -968,6 +986,7 @@ derive_door_config() {
   local cfg_agent_dns="deny"
   local cfg_cpus="" cfg_memory="" cfg_pids="" cfg_disk="" cfg_timeout="" cfg_model=""
   local cfg_seccomp="on" cfg_landlock="off" cfg_egress_audit="off" cfg_nofile=""
+  local cfg_insecure_tls="off"
 
   local section="" top_key top_value value key line trimmed
   while IFS= read -r line || [[ -n "${line}" ]]; do
@@ -999,6 +1018,7 @@ derive_door_config() {
           landlock)             cfg_landlock="${top_value}" ;;
           egress-audit)         cfg_egress_audit="${top_value}" ;;
           nofile)               cfg_nofile="${top_value}" ;;
+          insecure-tls)         cfg_insecure_tls="${top_value}" ;;
         esac
       fi
       continue
@@ -1099,6 +1119,10 @@ derive_door_config() {
   fi
   if [[ -n "${cfg_nofile}" ]] && { [[ ! "${cfg_nofile}" =~ ^[1-9][0-9]*$ ]] || (( cfg_nofile < 64 )) || (( cfg_nofile > 1048576 )); }; then
     echo "ERROR: 'nofile' must be an integer 64-1048576; got '${cfg_nofile}'." >&2
+    exit 1
+  fi
+  if [[ "${cfg_insecure_tls}" != "on" && "${cfg_insecure_tls}" != "off" ]]; then
+    echo "ERROR: 'insecure-tls' must be 'on' or 'off'; got '${cfg_insecure_tls}'." >&2
     exit 1
   fi
   while IFS= read -r sp || [[ -n "${sp}" ]]; do
@@ -1228,6 +1252,7 @@ derive_door_config() {
     printf 'OCS_SECCOMP=%s\n'              "${cfg_seccomp}"
     printf 'OCS_LANDLOCK=%s\n'             "${cfg_landlock}"
     printf 'OCS_EGRESS_AUDIT=%s\n'         "${cfg_egress_audit}"
+    printf 'OCS_INSECURE_TLS=%s\n'         "${cfg_insecure_tls}"
   } > "${ocs_env_file}"
   # Drop the unset keys (empty value) so the exported env has no noise.
   grep -v '=$' "${ocs_env_file}" > "${ocs_env_file}.tmp" && mv -f -- "${ocs_env_file}.tmp" "${ocs_env_file}"
@@ -1235,8 +1260,10 @@ derive_door_config() {
 
   # ---------------------------------------------------------------------------
   # Model endpoint for every engine: config/opencode.jsonc
-  # (providers.ollama.settings.baseURL) is the SINGLE source — the per-engine
-  # `pi-base-url:` / `codex-base-url:` / `claude-base-url:` yaml keys are gone.
+  # (providers.ollama.settings.baseURL, or providers.litellm.settings.baseURL
+  # when the ollama block is absent — LiteLLM variant, opencode-only) is the
+  # SINGLE source — the per-engine `pi-base-url:` / `codex-base-url:` /
+  # `claude-base-url:` yaml keys are gone.
   # Read once here, then:
   #   - auto-allowed: its host:port is appended to the derived
   #     intranet-endpoints.txt when absent, so the firewall always lets the
@@ -1262,7 +1289,7 @@ derive_door_config() {
   case "${base_url}" in
     http://*|https://*) : ;;
     *)
-      echo "ERROR: providers.ollama.settings.baseURL '${base_url}' in config/opencode.jsonc must be a 'http(s)://...' URL." >&2
+      echo "ERROR: model endpoint '${base_url}' in config/opencode.jsonc must be a 'http(s)://...' URL." >&2
       exit 1
       ;;
   esac
@@ -1276,11 +1303,11 @@ derive_door_config() {
     ep_port="${base_url_ep##*:}"
   fi
   if [[ -z "${ep_port}" ]]; then
-    echo "ERROR: providers.ollama.settings.baseURL '${base_url}' in config/opencode.jsonc is missing the port (e.g. 'http://host:11434/v1')." >&2
+    echo "ERROR: model endpoint '${base_url}' in config/opencode.jsonc is missing the port (e.g. 'http://host:11434/v1')." >&2
     exit 1
   fi
   if [[ ! "${ep_port}" =~ ^[1-9][0-9]*$ ]] || (( ${#ep_port} > 5 )) || (( ep_port > 65535 )); then
-    echo "ERROR: providers.ollama.settings.baseURL '${base_url}' in config/opencode.jsonc has an invalid port '${ep_port}' (must be 1-65535)." >&2
+    echo "ERROR: model endpoint '${base_url}' in config/opencode.jsonc has an invalid port '${ep_port}' (must be 1-65535)." >&2
     exit 1
   fi
   local ep_ipv4=false
@@ -1292,12 +1319,12 @@ derive_door_config() {
     IFS='.' read -r o1 o2 o3 o4 <<< "${ep_host}"
     for o in "${o1}" "${o2}" "${o3}" "${o4}"; do
       if (( o > 255 )); then
-        echo "ERROR: providers.ollama.settings.baseURL '${base_url}' in config/opencode.jsonc has an invalid octet '${o}' (must be 0-255)." >&2
+        echo "ERROR: model endpoint '${base_url}' in config/opencode.jsonc has an invalid octet '${o}' (must be 0-255)." >&2
         exit 1
       fi
     done
   elif [[ ! "${ep_host}" =~ ^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*$ ]]; then
-    echo "ERROR: providers.ollama.settings.baseURL '${base_url}' in config/opencode.jsonc has an invalid host '${ep_host}' (expected an IPv4 literal or a hostname)." >&2
+    echo "ERROR: model endpoint '${base_url}' in config/opencode.jsonc has an invalid host '${ep_host}' (expected an IPv4 literal or a hostname)." >&2
     exit 1
   fi
   # Resolve a HOSTNAME host to its IPv4 address (host resolver — resolve_host_ipv4);
@@ -1504,7 +1531,7 @@ try:
 except Exception as exc:  # noqa: BLE001 — any resolver failure is a hard error here
     sys.stderr.write(
         "ERROR: hostname '%s' is not resolvable to an IPv4 address on the host (%s).\n"
-        "       Use an IPv4 literal in providers.ollama.settings.baseURL, or fix\n"
+        "       Use an IPv4 literal for the model endpoint baseURL, or fix\n"
         "       host-side name resolution (the container resolves only via the\n"
         "       host-pinned /etc/hosts entry — agent DNS stays gated).\n" % (host, exc)
     )

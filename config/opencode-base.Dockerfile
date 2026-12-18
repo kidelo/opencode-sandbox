@@ -354,6 +354,7 @@ RUN python -m pip install --no-cache-dir --upgrade pip setuptools wheel \
         charset-normalizer \
         rapidfuzz \
         python-slugify \
+        ftfy \
         \
         # CALENDAR / TIME
         icalendar \

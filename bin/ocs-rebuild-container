@@ -143,10 +143,14 @@ if [[ -f "${CONFIG_FILE}" ]]; then
        #   egress-audit: on|off  (default off — squid access log)
        #   nofile:       int     (default 8192 — RLIMIT_NOFILE fd cap)
        #   sensitive-paths: list (add extra auto-exec dirs to read-only-protect)
+       #   insecure-tls: on|off  (default off — trust ALL TLS certs, e.g. a
+       #                          self-signed LiteLLM proxy; the entrypoint maps
+       #                          on -> NODE_TLS_REJECT_UNAUTHORIZED=0)
        cfg_seccomp="on"
        cfg_landlock="off"
        cfg_egress_audit="off"
        cfg_nofile=""
+       cfg_insecure_tls="off"
        # pi agent extra plugins (pi one-shot door only; the `pi-plugins:` config
        # key, validated to `npm:<name>@<version>` sources, baked into the
        # pi-mini/pi-full images at build time). The base bake already includes
@@ -187,6 +191,7 @@ if [[ -f "${CONFIG_FILE}" ]]; then
                  landlock)                 cfg_landlock="${top_value}" ;;
                  egress-audit)             cfg_egress_audit="${top_value}" ;;
                  nofile)                   cfg_nofile="${top_value}" ;;
+                 insecure-tls)             cfg_insecure_tls="${top_value}" ;;
                  # sandbox-name and workspace are handled by shared
               esac
         fi
@@ -352,6 +357,10 @@ if [[ -f "${CONFIG_FILE}" ]]; then
       exit 1
     fi
   fi
+  if [[ "${cfg_insecure_tls}" != "on" && "${cfg_insecure_tls}" != "off" ]]; then
+    echo "ERROR: 'insecure-tls' must be 'on' or 'off' (default off); got '${cfg_insecure_tls}'." >&2
+    exit 1
+  fi
   # sensitive-paths: extra dirs (relative to the workspace) to read-only protect.
   # Validate the shape (relative path, no leading '/', no '..') so they bind
   # cleanly under /workspace.
@@ -415,6 +424,7 @@ if [[ -f "${CONFIG_FILE}" ]]; then
     printf 'OCS_SECCOMP=%s\n'              "${cfg_seccomp}"
     printf 'OCS_LANDLOCK=%s\n'             "${cfg_landlock}"
     printf 'OCS_EGRESS_AUDIT=%s\n'         "${cfg_egress_audit}"
+    printf 'OCS_INSECURE_TLS=%s\n'         "${cfg_insecure_tls}"
   } > "${OCS_ENV_FILE}"
   # Drop the unset keys (empty value) so the exported env has no noise.
   grep -v '=$' "${OCS_ENV_FILE}" > "${OCS_ENV_FILE}.tmp" && mv -f -- "${OCS_ENV_FILE}.tmp" "${OCS_ENV_FILE}"
@@ -495,8 +505,10 @@ if [[ -f "${CONFIG_FILE}" ]]; then
 
   # ---------------------------------------------------------------------------
   # Model endpoint for every engine: config/opencode.jsonc
-  # (providers.ollama.settings.baseURL) is the SINGLE source — the per-engine
-  # `pi-base-url:` / `codex-base-url:` / `claude-base-url:` yaml keys are gone.
+  # (providers.ollama.settings.baseURL, or providers.litellm.settings.baseURL
+  # when the ollama block is absent — LiteLLM variant, opencode-only) is the
+  # SINGLE source — the per-engine `pi-base-url:` / `codex-base-url:` /
+  # `claude-base-url:` yaml keys are gone.
   # Read once here; the rebuild injects it into the image bakes (the pi tails'
   # PI_BASE_URL / codex tails' CODEX_BASE_URL build args + the staged artifacts),
   # and derive_door_config() injects the same value at door time (ro binds over
@@ -523,7 +535,7 @@ if [[ -f "${CONFIG_FILE}" ]]; then
   case "${MODEL_BASE_URL}" in
     http://*|https://*) : ;;
     *)
-      echo "ERROR: providers.ollama.settings.baseURL '${MODEL_BASE_URL}' in config/opencode.jsonc must be a 'http(s)://...' URL." >&2
+      echo "ERROR: model endpoint '${MODEL_BASE_URL}' in config/opencode.jsonc must be a 'http(s)://...' URL." >&2
       exit 1
       ;;
   esac
@@ -538,11 +550,11 @@ if [[ -f "${CONFIG_FILE}" ]]; then
     MB_PORT="${MODEL_BASE_EP##*:}"
   fi
   if [[ -z "${MB_PORT}" ]]; then
-    echo "ERROR: providers.ollama.settings.baseURL '${MODEL_BASE_URL}' in config/opencode.jsonc is missing the port (e.g. 'http://host:11434/v1')." >&2
+    echo "ERROR: model endpoint '${MODEL_BASE_URL}' in config/opencode.jsonc is missing the port (e.g. 'http://host:11434/v1')." >&2
     exit 1
   fi
   if [[ ! "${MB_PORT}" =~ ^[1-9][0-9]*$ ]] || (( ${#MB_PORT} > 5 )) || (( MB_PORT > 65535 )); then
-    echo "ERROR: providers.ollama.settings.baseURL '${MODEL_BASE_URL}' in config/opencode.jsonc has an invalid port '${MB_PORT}' (must be 1-65535)." >&2
+    echo "ERROR: model endpoint '${MODEL_BASE_URL}' in config/opencode.jsonc has an invalid port '${MB_PORT}' (must be 1-65535)." >&2
     exit 1
   fi
   MB_EP4=false
@@ -554,12 +566,12 @@ if [[ -f "${CONFIG_FILE}" ]]; then
     IFS='.' read -r MB_O1 MB_O2 MB_O3 MB_O4 <<< "${MB_HOST}"
     for MB_OCT in "${MB_O1}" "${MB_O2}" "${MB_O3}" "${MB_O4}"; do
       if (( MB_OCT > 255 )); then
-        echo "ERROR: providers.ollama.settings.baseURL '${MODEL_BASE_URL}' in config/opencode.jsonc has an invalid octet '${MB_OCT}' (must be 0-255)." >&2
+        echo "ERROR: model endpoint '${MODEL_BASE_URL}' in config/opencode.jsonc has an invalid octet '${MB_OCT}' (must be 0-255)." >&2
         exit 1
       fi
     done
   elif [[ ! "${MB_HOST}" =~ ^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*$ ]]; then
-    echo "ERROR: providers.ollama.settings.baseURL '${MODEL_BASE_URL}' in config/opencode.jsonc has an invalid host '${MB_HOST}' (expected an IPv4 literal or a hostname)." >&2
+    echo "ERROR: model endpoint '${MODEL_BASE_URL}' in config/opencode.jsonc has an invalid host '${MB_HOST}' (expected an IPv4 literal or a hostname)." >&2
     exit 1
   fi
   MB_IP="${MB_HOST}"
@@ -590,7 +602,7 @@ if [[ -f "${CONFIG_FILE}" ]]; then
     chmod u=rw,go=r "${STAGE_DIR}/model-endpoint.txt"
   fi
   if ! grep -qxF -- "${MODEL_BASE_EP}" "${INTRANET_ENDPOINTS}"; then
-    echo "  Auto-allowing the model endpoint '${MODEL_BASE_EP}' (providers.ollama.settings.baseURL in config/opencode.jsonc)."
+    echo "  Auto-allowing the model endpoint '${MODEL_BASE_EP}' (baseURL in config/opencode.jsonc)."
     echo "${MODEL_BASE_EP}" >> "${INTRANET_ENDPOINTS}"
   fi
   echo "  model endpoint: ${MODEL_BASE_URL} (config/opencode.jsonc)"
@@ -917,7 +929,7 @@ fi
 # re-bakes it too. The codex/claude chains work the same way
 # (OCS_CODEX_BASE_DEPS / OCS_CLAUDE_BASE_DEPS + the *-full
 # ocs-<engine>-upstream-api stamp).
-OCS_BASE_API="24"
+OCS_BASE_API="25"
 # Single source of the glab (GitLab CLI) bake pinned into ocs-base
 # (config/base.Dockerfile). GLAB_VERSION is the release tag; GLAB_SHA256 is
 # the sha256 of the pinned linux_amd64 .deb fetched from the GitLab generic

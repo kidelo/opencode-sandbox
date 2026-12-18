@@ -76,6 +76,15 @@ dockerfile: opencode-full
 #                         # Requires a rebuild (baked into the image).
 # egress-audit: off      # on | off (default) — squid logs every URL to /run/squid-access.log (the
 #                         # 64m /run tmpfs, bounded by --memory). Off by default (no log noise).
+# insecure-tls: off      # on | off (default) — trust ALL TLS certificates: the entrypoint exports
+#                         # NODE_TLS_REJECT_UNAUTHORIZED=0 for every door process, so Node clients
+#                         # (opencode, the LiteLLM plugin, …) accept self-signed / internal-CA
+#                         # certs (e.g. a self-signed LiteLLM proxy endpoint). SECURITY: this
+#                         # disables cert validation for EVERY Node connection in the container —
+#                         # opt in only for trusted private networks. The firewall/squid path is
+#                         # unaffected (plain http endpoints never hit TLS). The knob VALUE is
+#                         # door-derived; the entrypoint's mapping block is baked — one `ocs
+#                         # rebuild` activates it, then every door run picks up yaml edits.
 # sensitive-paths:       # extra workspace sub-paths to pin READ-ONLY over the rw /workspace mount.
 #   # - .github/         #   Relative, no leading '/', no '..'. The built-in set
 #   # - .husky/_/        #   (.git/hooks, .git/config, .husky, .vscode, .github/workflows, .devcontainer)
@@ -119,15 +128,17 @@ intranet-endpoints:
   # your own endpoint (it must match opencode.jsonc's provider baseURL).
   - 192.168.0.139:11434
   # LiteLLM variant only (`ocs init -c litellm` injects the entry + the env
-  # passthrough automatically): your LiteLLM proxy endpoint must be listed
-  # here — the framework only auto-derives the endpoint from providers.ollama,
-  # the litellm provider's baseURL is NOT auto-allowed (it must match
-  # opencode.litellm.jsonc's providers.litellm.settings.baseURL). The
-  # litellm-variant config also loads the baked opencode-plugin-litellm
-  # (ocs-opencode-full only — needs Node on PATH): it auto-discovers the
-  # proxy's models at startup on top of the static providers.litellm.models
-  # catalog; unreachable proxy -> the plugin degrades gracefully and the
-  # static catalog stays the only source.
+  # passthrough automatically): your LiteLLM proxy endpoint should be listed
+  # here when the project keeps a providers.ollama block. Without one, the
+  # model endpoint is auto-derived from providers.litellm.settings.baseURL
+  # (opencode projects only — pi/codex/claude still require providers.ollama)
+  # and auto-allowed through the firewall like any other endpoint. A manual
+  # litellm copy whose baseURL differs from providers.ollama.settings.baseURL
+  # must list it here by hand. The litellm-variant config also loads the
+  # baked opencode-plugin-litellm (ocs-opencode-full only — needs Node on
+  # PATH): it auto-discovers the proxy's models at startup on top of the
+  # static providers.litellm.models catalog; unreachable proxy -> the plugin
+  # degrades gracefully and the static catalog stays the only source.
   # - ai.testme.local:4000
 
 # Env vars forwarded into the container (v0.34 — mixed modes).
