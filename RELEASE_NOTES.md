@@ -69,7 +69,7 @@ but have no published GitHub release.
 
 - Tag (published): `RELEASE_V0.39-KIDELO` (2026-12-18)
 - Date: 2026-12-16
-- Commit: (pending — this release's push)
+- Commit: `75957dc`
 
 ---
 
