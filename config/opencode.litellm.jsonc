@@ -44,9 +44,15 @@
   //   /v1/model/info when available) on top of the static catalog below,
   //   Bearer auth from LITELLM_API_KEY (env-passthrough), trace headers on
   //   every request;
-  // - opencode-dynamic-context-pruning (tarquinen): the DCP plugin trims the
-  //   most-recently-used chunks out of the model's context window when the
-  //   buffer fills, keeping the longest/oldest messages. Its config lives in
+  // - opencode-dynamic-context-pruning (tarquinen): the DCP plugin does NOT
+  //   trim chunks by recency. It has a model-driven `compress` tool (replaces
+  //   stale conversation spans with summaries; nudged toward it by reminders
+  //   once context approaches `maxContextLimit`) plus two automatic prune
+  //   paths that run on each LLM fetch — `deduplication` (keeps only the
+  //   most-recent output of repeated tool calls) and `purgeErrors` (prunes the
+  //   input of errored tool calls). Pruned content is replaced with
+  //   placeholders in the outgoing request — the on-disk session history is
+  //   never modified. Its config lives in
   //   $OPENCODE_CONFIG_DIR/dcp.jsonc (defaults maxContextLimit 100000 /
   //   minContextLimit 50000 for the 128k Qwen4 model).
   // Only the `full` profile carries the bakes; the minimal image has no
