@@ -1,0 +1,3 @@
+# Generated TLS fixture material (regenerated on demand by tls-proxy.cjs via openssl)
+*.crt
+*.key
