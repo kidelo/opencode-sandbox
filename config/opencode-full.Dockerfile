@@ -106,4 +106,23 @@ RUN chmod a+r /opt/ocs/opencode-plugin-litellm.tar.gz \
     && rm /opt/ocs/opencode-plugin-litellm.tar.gz \
     && chmod -R a+r /opt/ocs/opencode-plugin-litellm
 
-WORKDIR ${WORKSPACE_DIR}
+# --- DCP plugin (opencode-specific, SHA-checked) ---
+# DCP reads its own config file $OPENCODE_CONFIG_DIR/dcp.jsonc (defaults
+# maxContextLimit 100000 / minContextLimit 50000 for the 128k Qwen4 model).
+# The tarball has a single top-level dir `package/` (npm convention), so this
+# repacks it under the fixed dir name `opencode-dcp/`.
+# Only the `full` profile carries this bake (DCP needs a Node runtime on PATH,
+# like the LiteLLM plugin above); the minimal image logs a WARN and ignores
+# the unresolvable plugins entry.
+ARG DCP_SHA256="none"
+COPY opencode-dcp.tar.gz /opt/ocs/opencode-dcp.tar.gz
+RUN chmod a+r /opt/ocs/opencode-dcp.tar.gz \
+    && if [ "${DCP_SHA256}" != "none" ]; then \
+          printf '%s  %s\n' "${DCP_SHA256}" /opt/ocs/opencode-dcp.tar.gz \
+            | sha256sum -c - ; \
+        else \
+          echo "WARNING: DCP_SHA256 unset — plugin installed WITHOUT integrity check (see AGENTS.md)"; \
+        fi \
+    && tar -xzf /opt/ocs/opencode-dcp.tar.gz -C /opt/ocs \
+    && rm /opt/ocs/opencode-dcp.tar.gz \
+    && chmod -R a+r /opt/ocs/opencode-dcp

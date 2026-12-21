@@ -474,6 +474,19 @@ if [[ -s /etc/ocs-env.txt ]]; then
 fi
 
 # ---------------------------------------------------------------------------
+# Dynamic Context Pruning (DCP) config dir (`full` profiles only). The baked
+# opencode-dcp plugin reads its own config from $OPENCODE_CONFIG_DIR/dcp.jsonc
+# (jsonc over a .json fallback; it defaults to $XDG_CONFIG_HOME/opencode/
+# dcp.jsonc or $HOME/.config/opencode/dcp.jsonc when the var is unset). Export
+# it BEFORE the `gosu dev` drop below so the plugin — which runs as the dev
+# user — resolves the path (the var is not a config knob, it is the engine's
+# own config-dir, so it is NOT written to /etc/ocs-env.txt). Harmless on other
+# doors (the var simply never resolves a dcp.jsonc there).
+# ---------------------------------------------------------------------------
+export OPENCODE_CONFIG_DIR="${OPENCODE_CONFIG_DIR:-/etc/opencode}"
+echo ">> DCP config dir exported (OPENCODE_CONFIG_DIR=${OPENCODE_CONFIG_DIR})"
+
+# ---------------------------------------------------------------------------
 # `insecure-tls:` knob (opt-in, default off) — trust ALL TLS certificates.
 # When OCS_INSECURE_TLS=on, Node's TLS layer stops rejecting untrusted chains
 # (self-signed / internal-CA model endpoints, e.g. a self-signed LiteLLM
@@ -486,6 +499,28 @@ fi
 if [[ "${OCS_INSECURE_TLS:-off}" == "on" ]]; then
   export NODE_TLS_REJECT_UNAUTHORIZED=0
   echo ">> insecure-tls: on — NODE_TLS_REJECT_UNAUTHORIZED=0 (all TLS cert validation disabled)"
+fi
+
+# ---------------------------------------------------------------------------
+# LiteLLM proxy baseURL (Python litellm client — full profiles only).
+# The door-time derivation (derive_door_config in bin/shared) ro-binds the
+# project's providers.litellm.settings.baseURL at /etc/litellm-base-url
+# (empty when the project has no litellm provider — standard variant).
+# Export it as LITELLM_PROXY_API_BASE so `from litellm import completion,
+# embedding` with model="litellm_proxy/<id>" finds the proxy without
+# hard-coding the endpoint in user scripts. The API key is NOT exported
+# here: it arrives on the env-passthrough channel as LITELLM_PROXY_API_KEY
+# (`ocs init -c litellm` injects the passthrough from the host
+# LITELLM_API_KEY). Skipped silently when the artifact is absent/empty.
+# ---------------------------------------------------------------------------
+if [[ -s /etc/litellm-base-url ]]; then
+  _litellm_base_url="$(cat /etc/litellm-base-url 2>/dev/null || true)"
+  case "${_litellm_base_url}" in
+    http://*|https://*)
+      export LITELLM_PROXY_API_BASE="${_litellm_base_url}"
+      echo ">> LiteLLM proxy base exported (LITELLM_PROXY_API_BASE=${LITELLM_PROXY_API_BASE})"
+      ;;
+  esac
 fi
 
 # ---------------------------------------------------------------------------

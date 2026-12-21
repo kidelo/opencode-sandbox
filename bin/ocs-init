@@ -383,6 +383,19 @@ if [[ "${variant}" == "litellm" ]]; then
 else
   echo "Step 3/5: Copy the model config (standard) to ${JSONC_FILE}."
 fi
+if [[ "${variant}" == "litellm" && -f "${JSONC_FILE}" ]]; then
+  lt_url="$(litellm_base_url "${JSONC_FILE}" || true)"
+  if [[ -n "${lt_url}" ]]; then
+    lt_ep="${lt_url#*://}"
+    lt_ep="${lt_ep%%/*}"
+    inject_litellm_yaml "${lt_ep}"
+    echo "  ✓ Injected '${lt_ep}' into intranet-endpoints + LITELLM_API_KEY /"
+    echo "    OCS_TRACE_HOST into env-passthrough (idempotent)."
+  else
+    echo "  WARNING: providers.litellm.settings.baseURL not found in ${JSONC_FILE}" >&2
+    echo "  — skipped the yaml injection (add the endpoint + env lines manually)." >&2
+  fi
+fi
 echo "  This file configures the OpenCode model, provider, and permission policy."
 if [[ -f "${JSONC_FILE}" ]]; then
   echo "  Already exists — skipping."

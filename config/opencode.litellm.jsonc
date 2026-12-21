@@ -36,14 +36,19 @@
     "todo": true
   },
 
-  // Two community plugins, both baked into ocs-opencode-full:
+  // Three community plugins, all baked into ocs-opencode-full:
   // - opencode-v2-lsp-support (christensenjairus): the V1-style `lsp` tool +
   //   post-edit diagnostics (pyright reference server);
   // - opencode-plugin-litellm (yuseferi/opencode-litellm): LiteLLM proxy
   //   support — dynamic model discovery from the proxy's /v1/models (+
   //   /v1/model/info when available) on top of the static catalog below,
   //   Bearer auth from LITELLM_API_KEY (env-passthrough), trace headers on
-  //   every request.
+  //   every request;
+  // - opencode-dynamic-context-pruning (tarquinen): the DCP plugin trims the
+  //   most-recently-used chunks out of the model's context window when the
+  //   buffer fills, keeping the longest/oldest messages. Its config lives in
+  //   $OPENCODE_CONFIG_DIR/dcp.jsonc (defaults maxContextLimit 100000 /
+  //   minContextLimit 50000 for the 128k Qwen4 model).
   // Only the `full` profile carries the bakes; the minimal image has no
   // plugin at those paths — verified: opencode 2.4.4 logs a WARN and starts
   // cleanly with an unresolvable plugins entry, so the wiring is safe for
@@ -51,7 +56,8 @@
   // net; the plugin only ADDS discovered models on top of it).
   "plugins": [
     "file:///opt/ocs/opencode-v2-lsp-support",
-    "file:///opt/ocs/opencode-plugin-litellm"
+    "file:///opt/ocs/opencode-plugin-litellm",
+    "file:///opt/ocs/opencode-dynamic-context-pruning"
   ],
 
   // The plugin reads this V1-shaped `lsp` map itself (OpenCode V2 ships no

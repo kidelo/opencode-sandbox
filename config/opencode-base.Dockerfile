@@ -48,8 +48,9 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 #   TORCH CPU PRE-INSTALL layer below; docling needs it, and the PyPI Linux
 #   torch wheel would drag the full CUDA stack). transformers rides in as a
 #   docling-ibm-models dependency (CUDA-free).
-#   opencv* — not needed directly (opencv-python-headless rides in via
-#   docling-ibm-models / rapidocr)
+#   opencv* — no separate opencv pin: opencv-python-headless rides in via
+#   docling-ibm-models / rapidocr (rapidocr-onnxruntime reuses it — do NOT
+#   install the non-headless opencv-python)
 
 # ============================================================================
 # OS PACKAGES — the full dev toolchain (precompiled, shared, uid-agnostic)
@@ -445,5 +446,138 @@ print("CUDA guard ok: no nvidia-*-cu*/cuda-*/triton packages; torch", torch.__ve
 EOF
 
 ENV DOCLING_ARTIFACTS_PATH=/opt/ocs/docling-models
+
+# ============================================================================
+# OFFLINE DOCUMENT BACKENDS — Apache Tika (headless JRE + server jar) +
+# rapidocr-onnxruntime (v1 import compat) (precompiled)
+# ============================================================================
+# User document pipelines import these directly and the sandbox is offline at
+# runtime, so every backend is baked here (this layer sits AFTER the big pip /
+# docling layers so a rebuild reuses all of them from the Docker cache):
+#   - Apache Tika: `from tika import parser` needs a Java runtime + the
+#     tika-server-standard jar locally. tika-python's documented offline mode
+#     is TIKA_SERVER_JAR (an absolute path is never downloaded) plus the
+#     pinned TIKA_SERVER_JAR_SHA512 digest (verified without network).
+#     default-jre-headless: headless JRE only — no X11/desktop/GPU stack.
+#   - rapidocr_onnxruntime: provides the v1 `from rapidocr_onnxruntime import
+#     RapidOCR` module (models ship inside the wheel — no download at first
+#     use). Docling already pulls `rapidocr` + all Python deps (onnxruntime
+#     CPU, opencv-python-headless, shapely, pyclipper, Pillow, PyYAML, tqdm),
+#     so install ONLY the v1 package with --no-deps (avoids the non-headless
+#     opencv-python it declares) and --ignore-requires-python (the wheel is
+#     py3-none-any and works on 3.13 despite its `<3.13` metadata; verified
+#     import + offline OCR).
+#   - Already in the apt / pip layers above: tesseract-ocr (+ eng/deu/osd) +
+#     pytesseract, PyMuPDF (fitz), pypdf, cv2 (opencv-python-headless), ftfy,
+#     numpy, python-dotenv, extract-msg, rich.
+#   - GPU guard: re-assert the CPU-only invariant (no CUDA/triton/
+#     onnxruntime-gpu packages may land after the docling guard).
+# USER_ID/GROUP_ID: the dev user's ids baked into ocs-base (passed by `ocs
+# rebuild` as build args). Used to chown the Tika jar to dev — tika-python
+# 3.4+ refuses a jar owned by another uid.
+ARG USER_ID
+ARG GROUP_ID
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        default-jre-headless \
+    && rm -rf /var/lib/apt/lists/*
+
+# Apache Tika server jar — pinned release + pinned SHA-512 (matches
+# tika-python 3.4.0's own TikaServerJarDigests['3.3.2'] entry). The jar is
+# chowned to the baked dev uid/gid and must not be group/other-writable:
+# tika-python 3.4+ reads the jar only if its owner is the current uid and
+# refuses a world/group-writable file (verified: root-owned jar → RuntimeError
+# as dev). chmod 0644 keeps it readable and passes that check.
+ARG TIKA_SERVER_VERSION=3.3.2
+ARG TIKA_SERVER_SHA512=fb1f2fe57ac458b09d44d41d816f582e1d2fc93488acff6275caf414d8d5ef94e42166edc0b488dc2fb6ef3aa21fab62b107c43b9060385ff6d675e393c2c9e9
+RUN mkdir -p /opt/ocs/tika \
+    && curl -fsSL -o /opt/ocs/tika/tika-server-standard.jar \
+         "https://repo1.maven.org/maven2/org/apache/tika/tika-server-standard/${TIKA_SERVER_VERSION}/tika-server-standard-${TIKA_SERVER_VERSION}.jar" \
+    && printf '%s  %s\n' "${TIKA_SERVER_SHA512}" /opt/ocs/tika/tika-server-standard.jar \
+         | sha512sum -c - \
+    && chown "${USER_ID}:${GROUP_ID}" /opt/ocs/tika/tika-server-standard.jar \
+    && chmod 0644 /opt/ocs/tika/tika-server-standard.jar
+
+ENV TIKA_VERSION=${TIKA_SERVER_VERSION} \
+    TIKA_SERVER_JAR=/opt/ocs/tika/tika-server-standard.jar \
+    TIKA_SERVER_JAR_SHA512=${TIKA_SERVER_SHA512}
+
+RUN python -m pip install --no-cache-dir "tika==3.4.0" \
+    && python -m pip install --no-cache-dir --no-deps --ignore-requires-python \
+         "rapidocr-onnxruntime==1.4.4" \
+    && java -version \
+    && python - <<'EOF'
+import re, subprocess, sys
+from rapidocr_onnxruntime import RapidOCR
+from tika import parser
+import cv2, fitz, ftfy, numpy, dotenv, extract_msg, pypdf, rich
+out = subprocess.run([sys.executable, "-m", "pip", "list", "--format=freeze"],
+                     capture_output=True, text=True, check=True).stdout
+bad = [ln for ln in out.splitlines()
+       if re.match(r"^(nvidia-\w+-cu\d|cuda-|triton|onnxruntime-gpu)", ln, re.I)]
+if bad:
+    sys.exit("GPU runtime packages leaked into the offline doc stack: " + ", ".join(bad))
+print("offline document backends import ok (CPU-only)")
+EOF
+
+# ============================================================================
+# LITELLM CLIENT + QDRANT — proxy models for Python scripts (v0.41, full only)
+# ============================================================================
+# User scripts embed / query via the host LiteLLM proxy (OpenAI-compatible
+# /v1/chat/completions + /v1/embeddings) instead of running local models, so
+# only the CLIENTS are baked here (no proxy server, no fastembed, no local
+# embedding model weights — the sandbox stays offline at runtime; the proxy
+# itself is reached through the intranet-endpoints firewall allowlist like
+# any other model endpoint):
+#   - litellm==1.114.2: `from litellm import completion, embedding` with
+#     model="litellm_proxy/<model_name>" — the proxy endpoint + key come
+#     from LITELLM_PROXY_API_BASE / LITELLM_PROXY_API_KEY (the entrypoint
+#     derives the base from providers.litellm.settings.baseURL in the
+#     project's config/opencode.jsonc at door time; `ocs init -c litellm`
+#     injects the LITELLM_PROXY_API_KEY passthrough — see bin/ocs-init).
+#     LITELLM_LOCAL_MODEL_COST_MAP + LITELLM_OFFLINE_MODE (below) pin the
+#     SDK to its bundled cost map / local catalogs so an import or a
+#     call never tries to fetch remote metadata (verified against a local
+#     mock proxy: completion + embedding + trace headers, env and explicit
+#     api_base/api_key routes both work).
+#   - qdrant-client==1.20.1 + portalocker==4.5.0 (the local-mode file lock):
+#     `QdrantClient(":memory:")` / a local path directory — single-process,
+#     brute-force search; a Qdrant SERVER (Rust binary) is deliberately NOT
+#     baked. Installed --no-deps: the wheel's numpy>=2.1 pin must NOT
+#     upgrade the baked numpy 1.26.4 (yearfrac==0.4.8 requires numpy<2) —
+#     the guard asserts numpy stays on 1.x.
+#   - GPU guard re-asserted (same invariant as the docling / document
+#     layers above): no nvidia-*/cuda-*/triton/onnxruntime-gpu packages.
+ENV LITELLM_LOCAL_MODEL_COST_MAP=True \
+    LITELLM_OFFLINE_MODE=True
+
+RUN python -m pip install --no-cache-dir "litellm==1.114.2" \
+    && python -m pip install --no-cache-dir --no-deps \
+         "qdrant-client==1.20.1" "portalocker==4.5.0" \
+    && python - <<'EOF'
+import importlib.metadata as m, re, subprocess, sys
+import numpy
+assert numpy.__version__.split(".")[0] == "1", (
+    "numpy upgraded to %s — yearfrac==0.4.8 requires numpy<2" % numpy.__version__)
+import litellm
+from litellm import completion, embedding
+from qdrant_client import QdrantClient, models
+assert callable(completion) and callable(embedding)
+c = QdrantClient(":memory:")
+c.create_collection("ocs-smoke", vectors_config=models.VectorParams(
+    size=3, distance=models.Distance.COSINE))
+c.upsert("ocs-smoke", points=[models.PointStruct(
+    id=1, vector=[0.1, 0.2, 0.3], payload={"smoke": True})])
+assert c.count("ocs-smoke").count == 1
+c.close()
+out = subprocess.run([sys.executable, "-m", "pip", "list", "--format=freeze"],
+                     capture_output=True, text=True, check=True).stdout
+bad = [ln for ln in out.splitlines()
+       if re.match(r"^(nvidia-\w+-cu\d|cuda-|triton|onnxruntime-gpu)", ln, re.I)]
+if bad:
+    sys.exit("GPU runtime packages leaked into the LiteLLM/Qdrant layer: " + ", ".join(bad))
+print("litellm %s + qdrant-client %s import ok (numpy %s, CPU-only)"
+      % (m.version("litellm"), m.version("qdrant-client"), numpy.__version__))
+EOF
 
 WORKDIR ${WORKSPACE_DIR}

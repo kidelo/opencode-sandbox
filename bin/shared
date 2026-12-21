@@ -345,6 +345,20 @@ if field == "model":
     sys.stdout.write(model)
     sys.exit(0)
 
+if field == "litellmBaseURL":
+    # Non-fatal by design: the litellm provider block is optional (standard
+    # variant). Absent block / missing or non-string baseURL -> no output,
+    # exit 0, so derive_door_config writes an empty litellm-base-url
+    # artifact instead of failing the door (the strict baseURL field
+    # above still enforces a model endpoint for the engines).
+    litellm = doc.get("providers", {}).get("litellm")
+    if isinstance(litellm, dict):
+        settings = litellm.get("settings") or {}
+        base_url = settings.get("baseURL")
+        if base_url and isinstance(base_url, str):
+            sys.stdout.write(base_url)
+    sys.exit(0)
+
 fail("unknown field '%s'" % field)
 PYEOF
 }
@@ -361,6 +375,18 @@ jsonc_base_url() {
 # config/opencode.jsonc (the CLI entrypoints pin it with -m).
 jsonc_model() {
   jsonc_config_field model
+}
+
+# The LiteLLM proxy baseURL — read from providers.litellm.settings.baseURL
+# in config/opencode.jsonc (LiteLLM variant only). Non-fatal when the block
+# is absent (standard variant): prints nothing and returns 0, so
+# derive_door_config writes an empty litellm-base-url artifact. The
+# entrypoint exports it as LITELLM_PROXY_API_BASE for the baked Python
+# litellm client (model="litellm_proxy/<id>"); the key stays on the
+# env-passthrough channel (LITELLM_PROXY_API_KEY, injected by
+# `ocs init -c litellm` from the host LITELLM_API_KEY).
+jsonc_litellm_base_url() {
+  jsonc_config_field litellmBaseURL
 }
 
 # ---------------------------------------------------------------------------
@@ -961,6 +987,7 @@ derive_door_config() {
   local codex_base_url_file="${stage_dir}/codex-base-url"
   local claude_base_url_file="${stage_dir}/claude-base-url"
   local claude_model_file="${stage_dir}/claude-model"
+  local litellm_base_url_file="${stage_dir}/litellm-base-url"
   local opencode_port_file="${stage_dir}/opencode-port"
   local cidr_file="${stage_dir}/sandbox-network-cidr.txt"
   local model_endpoint_file="${stage_dir}/model-endpoint.txt"
@@ -1425,6 +1452,23 @@ derive_door_config() {
     printf '%s\n' "${cl_model}" > "${claude_model_file}"
     chmod u=rw,go= "${claude_model_file}"
   fi
+
+  # --- LiteLLM proxy baseURL (Python litellm client, full profiles only) ----
+  # providers.litellm.settings.baseURL (LiteLLM variant) is the SINGLE source
+  # for the baked litellm SDK's LITELLM_PROXY_API_BASE: derived here, ro-bound
+  # to /etc/litellm-base-url, and exported by the entrypoint before the
+  # gosu dev drop (the key stays on the env-passthrough channel as
+  # LITELLM_PROXY_API_KEY). Engine-agnostic (every *-full chain inherits the
+  # SDK) and non-fatal: no litellm block (standard variant) or a non-http(s)
+  # value -> an empty artifact, so the export is simply skipped. Always
+  # committed so a removed litellm block never leaves a stale pin behind.
+  local lt_base_url
+  lt_base_url="$(jsonc_litellm_base_url || true)"
+  case "${lt_base_url}" in
+    http://*|https://*) printf '%s\n' "${lt_base_url}" > "${litellm_base_url_file}" ;;
+    *) : > "${litellm_base_url_file}" ;;
+  esac
+  chmod u=rw,go=r "${litellm_base_url_file}"
 
   # --- Commit: atomic rename of every staged artifact into the build dir ----
   commit_door_staging "${stage_dir}" "${build_dir}"
@@ -2212,6 +2256,7 @@ build_run_flags() {
       "agent-dns:/etc/agent-dns"
       "landlock:/etc/landlock"
       "egress-audit:/etc/egress-audit"
+      "litellm-base-url:/etc/litellm-base-url"
     )
     local _live_count=0
     local _entry _src _dst
