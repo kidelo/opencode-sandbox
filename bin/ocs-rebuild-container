@@ -1293,7 +1293,7 @@ ensure_litellm_plugin_tarball() {
 }
 
 # --- DCP plugin (opencode-specific, SHA-checked) ---
-# config/opencode-full.Dockerfile does `COPY opencode-dcp.tar.gz` — the
+# config/opencode-full.Dockerfile does `COPY plugin-dcp.tar.gz` — the
 # community DCP plugin (npm package `@tarquinen/opencode-dcp`; V2-native
 # Dynamic Context Pruning for OpenCode; compress/dedup/purge context tools,
 # auto-compress; loads the TypeScript source directly; baked under

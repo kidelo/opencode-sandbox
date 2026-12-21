@@ -115,7 +115,7 @@ RUN chmod a+r /opt/ocs/opencode-plugin-litellm.tar.gz \
 # like the LiteLLM plugin above); the minimal image logs a WARN and ignores
 # the unresolvable plugins entry.
 ARG DCP_SHA256="none"
-COPY opencode-dcp.tar.gz /opt/ocs/opencode-dcp.tar.gz
+COPY plugin-dcp.tar.gz /opt/ocs/opencode-dcp.tar.gz
 RUN chmod a+r /opt/ocs/opencode-dcp.tar.gz \
     && if [ "${DCP_SHA256}" != "none" ]; then \
           printf '%s  %s\n' "${DCP_SHA256}" /opt/ocs/opencode-dcp.tar.gz \

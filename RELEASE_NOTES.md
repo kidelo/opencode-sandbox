@@ -35,7 +35,33 @@ repo without GitHub release tags. v0.19–v0.22 and v0.10 carry local git tags
 but have no published GitHub release.
 
 ---
+## v0.43 — DCP `COPY` filename fix + README/AGENTS consolidation
 
+**Highlights**
+
+- **DCP plugin build fix:** `config/opencode-full.Dockerfile` copied `opencode-dcp.tar.gz`, but `ensure_dcp_plugin_tarball()` writes `config/plugin-dcp.tar.gz` (the LSP/LiteLLM naming pattern) — an `ocs-opencode-full` build from a clean checkout failed at that `COPY`. Dockerfile now copies `plugin-dcp.tar.gz`; the matching comment in `bin/ocs-rebuild-container` was corrected. No `OCS_BASE_API` bump needed (same layer, same content, same reuse labels); no `TEST_API` bump (`Dockerfile.test` copies no DCP tarball).
+- **README.md consolidated:** the four long plugin/toolchain paragraphs collapsed into a plugin table (LSP / LiteLLM / DCP) plus one `full`-toolchain paragraph; the project-layout tree now lists the precompiled engine bases and the `default-agents/` / `default-skills/` seeds.
+- **AGENTS.md consolidated:** contents index added; the six pi-extension bullets collapsed into one version table; the duplicated `seccomp` host-side sentence in Extra hardening removed.
+
+**Upgrade steps**
+
+- Any `full`-profile opencode project: one `ocs rebuild <project>` re-bakes `ocs-opencode-full` once if the cached base predates the fix (hosts whose base was already built after the fix — as verified here — just rebuild the thin per-project tail). `minimal` projects: nothing changes.
+
+**Breaking changes**
+
+- None — build fix + documentation only.
+
+**Verification**
+
+- `ocs rebuild` on the self-hosted `opencode-full` project (2026-12-21): all three precompiled bases reused, per-project image `ocs-opencode-sandbox-378aeb` built cleanly; image check shows `opencode v2.4.4` with `opencode-dcp`, `opencode-plugin-litellm` and `opencode-v2-lsp-support` under `/opt/ocs/`. `ocs test` deterministic cases 01–07 PASS (run aborted by a local 520 s timeout inside AI case 08 — no FAIL; the suite previously passed 30/0/2 on this profile). `shellcheck ocs bin/* bin/shared docker/entrypoint.sh` clean.
+
+**Release metadata**
+
+- Tag (unpublished): —
+- Date: 2026-12-21
+- Commit: pending
+
+---
 ## v0.40 — Offline document backends in `ocs-full`: Apache Tika + `rapidocr_onnxruntime` (CPU-only)
 
 **Highlights**
@@ -119,9 +145,9 @@ but have no published GitHub release.
 
 **Release metadata**
 
-- Tag (published): `RELEASE_V0.41-KIDELO` (2026-12-21)
+- Tag (unpublished): —
 - Date: 2026-12-21
-- Commit: `c33f02d`
+- Commit: `34edcad`
 
 ---
 
@@ -2022,6 +2048,7 @@ install — the container keeps being the only place OpenCode runs.
 
 | Release | Theme | Tag |
 |---|---|---|
+| **v0.43** | **DCP `COPY` filename fix + README/AGENTS consolidation** — `config/opencode-full.Dockerfile` now copies `config/plugin-dcp.tar.gz` (what `ensure_dcp_plugin_tarball()` writes) instead of the nonexistent `opencode-dcp.tar.gz`; README plugin/toolchain paragraphs collapsed into tables, AGENTS pi extensions into one table, duplicate `seccomp` sentence removed | (unpublished) |
 | **v0.41** | **LiteLLM + Qdrant Python clients baked into `ocs-full` (CPU-only, offline at runtime)** — the raw `litellm` + `qdrant-client` SDK (NOT the `langchain_*` wrappers) baked into the neutral `ocs-full` so user scripts embed/query the host LiteLLM proxy (OpenAI-compatible `/v1/chat/completions` + `/v1/embeddings`): `litellm==1.114.2`, `qdrant-client==1.20.1` + `portalocker==4.5.0` (the local-mode file lock for `QdrantClient`); the proxy is NOT baked (reached through `intranet-endpoints` like any model endpoint) and no local embedding model/weights are baked (no fastembed — the sandbox stays offline at runtime); door-time base-URL + key passthrough (like `claude-base-url`): `bin/shared::jsonc_litellm_base_url()` writes the `litellm-base-url` artifact → the entrypoint ro-binds it to `/etc/litellm-base-url` and exports `LITELLM_PROXY_API_BASE` before the `gosu dev` drop, and `ocs init -c litellm` injects the proxy endpoint into `intranet-endpoints` + `LITELLM_PROXY_API_KEY` (from the host `LITELLM_API_KEY`) into `env-passthrough`; offline SDK pins (`LITELLM_LOCAL_MODEL_COST_MAP`/`LITELLM_OFFLINE_MODE`) + a numpy-1.x guard (the qdrant-client numpy>=2.1 pin must NOT upgrade the baked numpy 1.26.4 — `yearfrac==0.4.8` needs numpy<2); a Qdrant SERVER (Rust binary) is deliberately NOT baked (local `:memory:`/disk mode only); no GPU deps; `OCS_BASE_API` 26→27; verified offline (mock OpenAI-compatible proxy mounted ro): `import litellm`/`from qdrant_client import QdrantClient, models` + `QdrantClient(":memory:")` in-memory round-trips; numpy still 1.26.4 | (unpublished) |
 | **v0.40** | **Offline document backends in `ocs-full`: Apache Tika + `rapidocr_onnxruntime` (CPU-only)** — `tika==3.4.0` + `default-jre-headless` + pinned/sha512-verified `tika-server-standard-3.3.2.jar` at `/opt/ocs/tika/` (jar chowned to dev + `0644` for tika-python 3.4's ownership check; `TIKA_SERVER_JAR`/`TIKA_SERVER_JAR_SHA512` = offline mode, no download); `rapidocr-onnxruntime==1.4.4` (`from rapidocr_onnxruntime import RapidOCR`, bundled models, installed `--no-deps --ignore-requires-python` to reuse CPU onnxruntime + `opencv-python-headless` on Python 3.13); no GPU deps (CPU-only onnxruntime/torch, headless JRE, build guard against nvidia-*/cuda/triton/onnxruntime-gpu); `OCS_BASE_API` 25→26; verified offline (`--network none`, read-only, dev uid): RapidOCR OCR + Tika TXT/PDF parse | (unpublished) |
 | **v0.39** | **LiteLLM plugin baked into ocs-opencode-full** — the community `opencode-plugin-litellm` (yuseferi/opencode-litellm; npm v1.13.0, pinned + sha256-verified tarball, `ensure_litellm_plugin_tarball()` fetch/repack/validate — LSP-plugin pattern; `ocs-opencode-full-litellm` label `<version>:<sha>` reuse key) baked at `/opt/ocs/opencode-plugin-litellm`; wired through the litellm-variant template (`"plugins": [… "file:///opt/ocs/opencode-plugin-litellm"]`): dynamic model discovery from the proxy's `/v1/models` (+ `/v1/model/info`), Bearer auth from `LITELLM_API_KEY` (direct env read — belt-and-suspenders with the `{env:}` placeholder), discovered models injected ON TOP of the static catalog (catalog entries win); only the `full` profile bakes it (plugin needs Node on PATH — verified empirically; minimal image ignores the unresolvable entry + the static catalog is the safety net); unreachable proxy → graceful degradation; `OCS_BASE_API` 23→24 | (published) |
