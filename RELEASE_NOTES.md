@@ -6,7 +6,8 @@ The **living** release document for the `opencode-sandbox` fork.
 release (see AGENTS.md → "Release notes"). When publishing on GitHub: paste
 the newest section into the release body and tag `RELEASE_v<X.Y>-KIDELO`.
 
-Last published GitHub releases: `RELEASE_v0.44-KIDELO` (2026-12-26),
+Last published GitHub releases: `RELEASE_v0.45-KIDELO` (2026-12-26),
+`RELEASE_v0.44-KIDELO` (2026-12-26),
 `RELEASE_V0.43-KIDELO` (2026-12-21),
 `RELEASE_V0.39-KIDELO` (2026-12-18),
 `RELEASE_V0.38-KIDELO` (2026-12-16),
@@ -61,8 +62,9 @@ but have no published GitHub release.
 
 **Release metadata**
 
-- Tag (unpublished): `RELEASE_v0.45-KIDELO`
+- Tag (published): `RELEASE_v0.45-KIDELO` (2026-12-26)
 - Date: 2026-12-26
+- Commit: `d4102e1`
 
 ---
 ## v0.44 — OpenCode 2.6.7, pinned Python freeze (numpy 2.x), autonomous-engineering agent pack
@@ -2112,7 +2114,7 @@ install — the container keeps being the only place OpenCode runs.
 
 | Release | Theme | Tag |
 |---|---|---|
-| **v0.45** | **Review/Python default skills** — 7 skills added to `config/default-skills/` (11 total): `code-review`, `code-reviewer`, `security-review`, `code-quality`, `code-architect`, `differential-review` (+4 companions) from `waybarrios/opencode-power-pack` (567★) and `python-pro` (+5 `references/`) from `Jeffallan/claude-skills` (12,802★); Codex-only `agents/openai.yaml` dropped, duplicate Jeffallan review skills skipped; seed-only, no rebuild/`OCS_BASE_API`/`TEST_API` bump; README/HOWTO/AGENTS default-seed docs synced (first-run-only `reviewer` + `todo-workflow` wording removed) | `RELEASE_v0.45-KIDELO` (unpublished) |
+| **v0.45** | **Review/Python default skills** — 7 skills added to `config/default-skills/` (11 total): `code-review`, `code-reviewer`, `security-review`, `code-quality`, `code-architect`, `differential-review` (+4 companions) from `waybarrios/opencode-power-pack` (567★) and `python-pro` (+5 `references/`) from `Jeffallan/claude-skills` (12,802★); Codex-only `agents/openai.yaml` dropped, duplicate Jeffallan review skills skipped; seed-only, no rebuild/`OCS_BASE_API`/`TEST_API` bump; README/HOWTO/AGENTS default-seed docs synced (first-run-only `reviewer` + `todo-workflow` wording removed) | `RELEASE_v0.45-KIDELO` (published) |
 | **v0.44** | **OpenCode 2.6.7 + pinned Python freeze (numpy 2.x) + autonomous-engineering agent pack** — opencode 2.4.4→2.6.7 with `policies` (replacing `enabled_providers`), `compaction`, `tool_output`, `media.image`, `warming: false`, catalog `lfm3:1.7b`; `config/requirements-full.txt` (407 pins, numpy 2.5.5, no torch/docling/onnxruntime/markitdown/magika/yearfrac/xlcalculator, RapidOCR 3.10.1 on OpenVINO 2026.5.1, Tika 3.4.0, LiteLLM 1.115.1, Qdrant 1.21.0, PyMuPDF 2.3 trio `--no-deps`); `--cap-add KILL` tini fix (CapBnd `…10e2`); new default agent pack (5 agents, 4 skills, 5 commands) with per-file missing-only recursive seeding; tmux truecolour gate/attach fix; `OCS_BASE_API` 27→31, `TEST_API` 24→25 | `RELEASE_v0.44-KIDELO` (published) |
 | **v0.43** | **DCP `COPY` filename fix + README/AGENTS consolidation** — `config/opencode-full.Dockerfile` now copies `config/plugin-dcp.tar.gz` (what `ensure_dcp_plugin_tarball()` writes) instead of the nonexistent `opencode-dcp.tar.gz`; README plugin/toolchain paragraphs collapsed into tables, AGENTS pi extensions into one table, duplicate `seccomp` sentence removed | `RELEASE_V0.43-KIDELO` (published) |
 | **v0.41** | **LiteLLM + Qdrant Python clients baked into `ocs-full` (CPU-only, offline at runtime)** — the raw `litellm` + `qdrant-client` SDK (NOT the `langchain_*` wrappers) baked into the neutral `ocs-full` so user scripts embed/query the host LiteLLM proxy (OpenAI-compatible `/v1/chat/completions` + `/v1/embeddings`): `litellm==1.114.2`, `qdrant-client==1.20.1` + `portalocker==4.5.0` (the local-mode file lock for `QdrantClient`); the proxy is NOT baked (reached through `intranet-endpoints` like any model endpoint) and no local embedding model/weights are baked (no fastembed — the sandbox stays offline at runtime); door-time base-URL + key passthrough (like `claude-base-url`): `bin/shared::jsonc_litellm_base_url()` writes the `litellm-base-url` artifact → the entrypoint ro-binds it to `/etc/litellm-base-url` and exports `LITELLM_PROXY_API_BASE` before the `gosu dev` drop, and `ocs init -c litellm` injects the proxy endpoint into `intranet-endpoints` + `LITELLM_PROXY_API_KEY` (from the host `LITELLM_API_KEY`) into `env-passthrough`; offline SDK pins (`LITELLM_LOCAL_MODEL_COST_MAP`/`LITELLM_OFFLINE_MODE`) + a numpy-1.x guard (the qdrant-client numpy>=2.1 pin must NOT upgrade the baked numpy 1.26.4 — `yearfrac==0.4.8` needs numpy<2); a Qdrant SERVER (Rust binary) is deliberately NOT baked (local `:memory:`/disk mode only); no GPU deps; `OCS_BASE_API` 26→27; verified offline (mock OpenAI-compatible proxy mounted ro): `import litellm`/`from qdrant_client import QdrantClient, models` + `QdrantClient(":memory:")` in-memory round-trips; numpy still 1.26.4 | (unpublished) |
