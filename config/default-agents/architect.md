@@ -1,7 +1,6 @@
 ---
 description: Review and design software architecture, boundaries, interfaces, dependencies, and evolution paths.
-mode: subagent
-temperature: 0.2
+mode: all
 permissions:
   - action: edit
     resource: "*"

@@ -1,7 +1,6 @@
 ---
 description: Independent read-only reviewer for plans, architecture, code changes, tests, and security risks.
-mode: subagent
-temperature: 0.1
+mode: all
 permissions:
   - action: edit
     resource: "*"

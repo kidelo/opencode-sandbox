@@ -1,7 +1,6 @@
 ---
 description: Independently challenge problem framing, goals, assumptions, and solution strategy.
-mode: subagent
-temperature: 0.2
+mode: all
 permissions:
   - action: edit
     resource: "*"

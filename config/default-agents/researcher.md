@@ -1,7 +1,6 @@
 ---
 description: Research technical facts, official documentation, APIs, libraries, and implementation alternatives.
-mode: subagent
-temperature: 0.2
+mode: all
 permissions:
   - action: edit
     resource: "*"
