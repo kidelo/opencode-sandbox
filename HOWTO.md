@@ -332,10 +332,11 @@ The workspace is the persistent rw dir, so anything you add here survives across
 
 ### 8.1 What ships by default
 
-On the first run of a door (start / tui / run / test) the sandbox seeds a small default set into `<workspace>/.opencode/` — one time, host-side, no rebuild needed:
+Every run of a door (start / tui / run / test) the sandbox seeds the bundled default set into `<workspace>/.opencode/` — host-side, no rebuild needed, per-file and only when missing (user edits are preserved, deleted defaults are restored):
 
-- **`reviewer`** (subagent, read-only by construction — `edit` and `shell` are denied): code review. Use it via `subagent_type: "reviewer"`, or just ask the main agent to "review the changes".
-- **`todo-workflow`** (skill): a todo-list discipline for multi-step work — create a list with the `todowrite` tool, work through it, and keep it updated. Load it with `@todo-workflow` or the `skill` tool, id `todo-workflow`.
+- **Agents** (subagents, all `mode: subagent`): `strategist`, `architect`, `researcher`, `reviewer` (read-only — `edit` and `shell` denied via `permissions:`) and `implementer` (unrestricted). Use them via `subagent_type: "<name>"`, or just ask the main agent to review, research, or design.
+- **Skills** (`<id>/SKILL.md` dirs): `architecture-quality`, `implementation-quality`, `plan-optimization`, `strategic-thinking`, plus the Review/Python set `code-review`, `code-reviewer`, `security-review`, `code-quality`, `differential-review`, `code-architect`, and `python-pro`. Load one with `@<id>` or the `skill` tool, id `<id>`.
+- **Commands**: `review`, `improve`, `challenge`, `audit`, `architecture` (all `agent: build`).
 
 Once seeded, the dir is **yours**: edit or delete the files freely. Want the defaults back? Delete `<workspace>/.opencode/agents` (or `…/skills`) and the next door run re-seeds it.
 

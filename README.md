@@ -268,7 +268,7 @@ Five optional top-level keys add defense-in-depth (or deliberate escape hatches)
 
 ### Custom agents & skills (OpenCode 2)
 
-Project-scoped files in the workspace — `<workspace>/.opencode/agents/<name>.md` and `<workspace>/.opencode/skills/<id>.md` — persist per project without any image change. The first door run seeds a small default set (`reviewer` subagent + `todo-workflow` skill) from the repo templates; after that the dir is yours. Details: HOWTO §8.
+Project-scoped files in the workspace — `<workspace>/.opencode/agents/<name>.md` and `<workspace>/.opencode/skills/<id>/SKILL.md` — persist per project without any image change. Every door run seeds the bundled default set (5 subagents, 11 skills, 5 commands) from the repo templates, per-file and only when missing — user edits are preserved and deleted defaults come back; after that the dir is yours. Details: HOWTO §8.
 
 ## Network isolation
 
