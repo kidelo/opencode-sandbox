@@ -155,6 +155,11 @@ are not LiteLLM-compatible and keep talking to the ollama endpoint).
   (they are not LiteLLM-compatible). A self-signed / internal-CA proxy cert
   is trusted via the `insecure-tls:` knob (`NODE_TLS_REJECT_UNAUTHORIZED=0`
   for every door process — see the README's "Extra hardening" table).
+  `ocs tui --detach` additionally passes the var to the tmux pane via
+  `new-session -e` and recreates a running detached container whose derived
+  `ocs-env.txt` hash no longer matches (a running container keeps the
+  creation-time bind inode, so a plain re-invocation would otherwise keep
+  the old TLS setting).
 - **Dynamic model discovery (v0.39):** the variant's `plugins:` list also
   carries `"file:///opt/ocs/opencode-plugin-litellm"` (the community
   `opencode-plugin-litellm` npm package, baked into `ocs-opencode-full` from

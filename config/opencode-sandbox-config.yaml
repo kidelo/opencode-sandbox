@@ -85,6 +85,9 @@ dockerfile: opencode-full
 #                         # unaffected (plain http endpoints never hit TLS). The knob VALUE is
 #                         # door-derived; the entrypoint's mapping block is baked — one `ocs
 #                         # rebuild` activates it, then every door run picks up yaml edits.
+#                         # `ocs tui --detach` also picks up edits: a running detached
+#                         # container whose derived ocs-env.txt changed is recreated
+#                         # automatically (a plain `docker start` re-resolves the bind).
 # sensitive-paths:       # extra workspace sub-paths to pin READ-ONLY over the rw /workspace mount.
 #   # - .github/         #   Relative, no leading '/', no '..'. The built-in set
 #   # - .husky/_/        #   (.git/hooks, .git/config, .husky, .vscode, .github/workflows, .devcontainer)

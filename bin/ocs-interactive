@@ -436,18 +436,47 @@ if [[ "${MODE}" == "detach" ]]; then
   if term_is_truecolor; then
     TMUX_RGB_SET="; tmux set -as terminal-features '${PANE_TERM}:RGB' 2>/dev/null || true"
   fi
-  OPCODE_CMD="tmux has-session -t ${TMUX_SESSION} 2>/dev/null || tmux new-session -d -s ${TMUX_SESSION} ${TMUX_PANE_ENV} '${OC_TUI}'${TMUX_RGB_SET}; sleep infinity"
+  # insecure-tls: hand NODE_TLS_REJECT_UNAUTHORIZED=0 to the pane explicitly
+  # via new-session -e. The entrypoint's OCS_INSECURE_TLS mapping also
+  # reaches a FRESH tmux server (first-client env snapshot), but a session
+  # (re)started later via `docker exec` only inherits the server's snapshot —
+  # the explicit -e makes the pane env independent of that snapshot.
+  DETACH_INSECURE_TLS="off"
+  if [[ -f "${OPENCODE_SANDBOX_DIR}/ocs-env.txt" ]]; then
+    _det_tls="$(grep '^OCS_INSECURE_TLS=' "${OPENCODE_SANDBOX_DIR}/ocs-env.txt" 2>/dev/null | cut -d= -f2- || true)"
+    [[ -n "${_det_tls}" ]] && DETACH_INSECURE_TLS="${_det_tls}"
+  fi
+  TMUX_TLS_ENV=""
+  [[ "${DETACH_INSECURE_TLS}" == "on" ]] && TMUX_TLS_ENV="-e NODE_TLS_REJECT_UNAUTHORIZED=0"
+  OPCODE_CMD="tmux has-session -t ${TMUX_SESSION} 2>/dev/null || tmux new-session -d -s ${TMUX_SESSION} ${TMUX_PANE_ENV} ${TMUX_TLS_ENV} '${OC_TUI}'${TMUX_RGB_SET}; sleep infinity"
   detach_start_session() {
-    # SC2086: unquoted on purpose — the env-flag list must word-split into
+    # SC2086: unquoted on purpose — the env-flag lists must word-split into
     # separate `-e NAME=VALUE` tokens.
     # shellcheck disable=SC2086
     "${CONTAINER_RUNTIME}" exec --user dev "${DETACH_NAME}" \
-      tmux new-session -d -s "${TMUX_SESSION}" ${TMUX_PANE_ENV} "${OC_TUI}"
+      tmux new-session -d -s "${TMUX_SESSION}" ${TMUX_PANE_ENV} ${TMUX_TLS_ENV} "${OC_TUI}"
     if term_is_truecolor; then
       "${CONTAINER_RUNTIME}" exec --user dev "${DETACH_NAME}" \
         tmux set -as terminal-features "${PANE_TERM}:RGB" >/dev/null 2>&1 || true
     fi
   }
+
+  # A running container keeps the ocs-env.txt bind inode from its creation
+  # (bind mounts are only re-resolved on `docker start`, and derive commits
+  # by atomic rename — so a yaml edit, e.g. insecure-tls: off -> on, never
+  # reaches a long-lived container). Non-detach doors always `docker run`
+  # fresh, so they never see this; detach must detect it: if the running
+  # container's /etc/ocs-env.txt differs from the freshly derived one,
+  # recreate the container instead of silently keeping the stale env.
+  if detach_container_running && [[ -f "${OPENCODE_SANDBOX_DIR}/ocs-env.txt" ]]; then
+    _det_want="$(sha256sum "${OPENCODE_SANDBOX_DIR}/ocs-env.txt" 2>/dev/null | cut -d' ' -f1 || true)"
+    _det_have="$("${CONTAINER_RUNTIME}" exec --user dev "${DETACH_NAME}" sha256sum /etc/ocs-env.txt 2>/dev/null | cut -d' ' -f1 || true)"
+    if [[ -n "${_det_want}" && "${_det_have}" != "${_det_want}" ]]; then
+      echo "Detached container ${DETACH_NAME} has stale config (ocs-env.txt changed since it started, e.g. insecure-tls:) — recreating it ..."
+      "${CONTAINER_RUNTIME}" stop "${DETACH_NAME}" >/dev/null 2>&1 || true
+      "${CONTAINER_RUNTIME}" rm "${DETACH_NAME}" >/dev/null 2>&1 || true
+    fi
+  fi
 
   if detach_container_running; then
     if detach_tmux_session_up; then

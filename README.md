@@ -265,7 +265,7 @@ Five optional top-level keys add defense-in-depth (or deliberate escape hatches)
 | `landlock:` | kernel-enforced write boundary (requires kernel ≥ 5.13; skips cleanly on older kernels) | `off` |
 | `egress-audit:` | squid access-log to `/run` (forensics trace, bounded tmpfs) | `off` |
 | `sensitive-paths:` | extra workspace sub-paths pinned read-only (added to the built-in `.git/hooks`, `.git/config`, `.husky`, `.vscode`, `.github/workflows`, `.devcontainer` set) | empty |
-| `insecure-tls:` | `on` = trust ALL TLS certificates (`NODE_TLS_REJECT_UNAUTHORIZED=0` for every door process — e.g. a self-signed LiteLLM proxy endpoint). **Disables cert validation for every Node connection in the container** — opt in only for trusted private networks | `off` |
+| `insecure-tls:` | `on` = trust ALL TLS certificates (`NODE_TLS_REJECT_UNAUTHORIZED=0` for every door process — e.g. a self-signed LiteLLM proxy endpoint). **Disables cert validation for every Node connection in the container** — opt in only for trusted private networks. Takes effect on the next door run; `ocs tui --detach` recreates a running detached container whose derived env changed | `off` |
 
 ### Custom agents & skills (OpenCode 2)
 

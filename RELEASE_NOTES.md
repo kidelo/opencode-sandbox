@@ -6,7 +6,8 @@ The **living** release document for the `opencode-sandbox` fork.
 release (see AGENTS.md → "Release notes"). When publishing on GitHub: paste
 the newest section into the release body and tag `RELEASE_v<X.Y>-KIDELO`.
 
-Last published GitHub releases: `RELEASE_v0.46-KIDELO` (2026-12-26),
+Last published GitHub releases: `RELEASE_v0.47-KIDELO` (2026-12-26),
+`RELEASE_v0.46-KIDELO` (2026-12-26),
 `RELEASE_v0.45-KIDELO` (2026-12-26),
 `RELEASE_v0.44-KIDELO` (2026-12-26),
 `RELEASE_V0.43-KIDELO` (2026-12-21),
@@ -37,6 +38,32 @@ Last published GitHub releases: `RELEASE_v0.46-KIDELO` (2026-12-26),
 Releases v0.2–v0.6 and v0.12–v0.13 below are local milestones shipped in the
 repo without GitHub release tags. v0.19–v0.22 and v0.10 carry local git tags
 but have no published GitHub release.
+
+---
+## v0.47 — `ocs tui --detach` picks up `insecure-tls:` changes (stale detached-container env)
+
+**Highlights**
+
+- **`--detach` no longer ignores `insecure-tls:` edits on a running container.** Root cause (reproduced on `sandboxes/tlse2e`, `insecure-tls: on`): a fresh `docker run` derives `ocs-env.txt` and the entrypoint exports `NODE_TLS_REJECT_UNAUTHORIZED=0` into the first tmux server snapshot, so fresh detach and non-detach both worked. But re-running `ocs tui --detach` against a *running* container was a no-op, and bind mounts are only re-resolved on `docker start` (derive commits by atomic rename), so the pane kept the creation-time `OCS_INSECURE_TLS` — flipping `off → on` left a self-signed LiteLLM proxy rejected in detach while non-detach worked. Fix in `bin/ocs-interactive`: (1) `NODE_TLS_REJECT_UNAUTHORIZED=0` is now passed explicitly to the pane via `tmux new-session -e` (fresh `OPCODE_CMD` and `detach_start_session()`), independent of the server snapshot; (2) before reusing a running detached container, its `/etc/ocs-env.txt` sha256 is compared against the freshly derived host file — on mismatch the container is stopped/removed and recreated. No image/`TEST_API`/`OCS_BASE_API` bump (host-side door script only; no rebuild needed).
+- Docs synced in the same change: README (extra-hardening table), HOWTO (TLS troubleshooting), `config/ARCHITECTURE.md` (litellm subsection), `config/opencode-sandbox-config.yaml` (knob comment), AGENTS.md (detach surface description).
+
+**Upgrade steps**
+
+- None — the next `ocs tui --detach` invocation applies the fix automatically (a running detached container with a stale derived env is recreated once, then reused normally).
+
+**Breaking changes**
+
+- None.
+
+**Verification**
+
+- Repro before fix: `insecure-tls: on` fresh detach → pane `NODE_TLS_REJECT_UNAUTHORIZED=0`; flip to `off` + re-run `--detach` → no-op, pane still `on`, container `/etc/ocs-env.txt` still `on`. After fix: `off` baseline pane has no `NODE_TLS...`; flip to `on` + re-run `--detach` → "has stale config … recreating it", new opencode process has `NODE_TLS_REJECT_UNAUTHORIZED=0`; killing the tmux session and re-running `--detach` (`detach_start_session`) also yields `NODE_TLS_REJECT_UNAUTHORIZED=0` in the new pane. `docker start` of a stopped container already re-resolved the bind (verified). `shellcheck ocs bin/* bin/shared docker/entrypoint.sh` clean.
+
+**Release metadata**
+
+- Tag (pending publish): `RELEASE_v0.47-KIDELO`
+- Date: 2026-12-26
+- Commit: `<filled in the mark-published commit>`
 
 ---
 ## v0.46 — DCP plugin fixed in both bases, planning-with-files plugin, tmux truecolour fix, Muse Glimmer 1.5 standard model
@@ -2144,6 +2171,7 @@ install — the container keeps being the only place OpenCode runs.
 
 | Release | Theme | Tag |
 |---|---|---|
+| **v0.47** | **`ocs tui --detach` picks up `insecure-tls:` changes** — `NODE_TLS_REJECT_UNAUTHORIZED=0` is passed explicitly via `tmux new-session -e` (fresh + `detach_start_session` paths) and a running detached container whose derived `ocs-env.txt` hash differs from the freshly derived one is recreated instead of keeping the creation-time bind inode (bind mounts are only re-resolved on `docker start`); host-side door script only, no rebuild/`TEST_API`/`OCS_BASE_API` bump | `RELEASE_v0.47-KIDELO` (unpublished) |
 | **v0.46** | **DCP plugin fixed in both bases + planning-with-files plugin + tmux truecolour fix + Muse Glimmer 1.5 standard model** — templates pointed at `/opt/ocs/opencode-dcp`, two-step `npm install` + build-time import smoke for DCP in both Dockerfiles, `_dcp_flags` actually expanded in `docker build`, `ocs-opencode-*-dcp` reuse labels, `OCS_BASE_API` 31→32; `opencode-planning-with-files` v1.2.3 baked into both bases (`PWF_VERSION`/`PWF_SHA256`, `ensure_pwf_plugin_tarball()`, `ocs-opencode-*-pwf` labels) with seeded skill + `pwf`/`pwf-status` commands (13 skills, 7 commands); default agents `mode: subagent`→`mode: all`, `temperature:` dropped; `bin/ocs-interactive` normalizes unknown host `TERM` to `xterm-256color` and `term_is_truecolor()` accepts `xterm*`/`tmux*`/`screen*` without `COLORTERM` (MobaXterm/host-tmux RGB verified); standard model `ollama/muse-glimmer-1.5:latest` (context `131072`) first in both templates, Qwen4 catalog entries removed (LiteLLM `litellm/qwen-ollama` pins untouched) | `RELEASE_v0.46-KIDELO` (published) |
 | **v0.45** | **Review/Python default skills** — 7 skills added to `config/default-skills/` (11 total): `code-review`, `code-reviewer`, `security-review`, `code-quality`, `code-architect`, `differential-review` (+4 companions) from `waybarrios/opencode-power-pack` (567★) and `python-pro` (+5 `references/`) from `Jeffallan/claude-skills` (12,802★); Codex-only `agents/openai.yaml` dropped, duplicate Jeffallan review skills skipped; seed-only, no rebuild/`OCS_BASE_API`/`TEST_API` bump; README/HOWTO/AGENTS default-seed docs synced (first-run-only `reviewer` + `todo-workflow` wording removed) | `RELEASE_v0.45-KIDELO` (published) |
 | **v0.44** | **OpenCode 2.6.7 + pinned Python freeze (numpy 2.x) + autonomous-engineering agent pack** — opencode 2.4.4→2.6.7 with `policies` (replacing `enabled_providers`), `compaction`, `tool_output`, `media.image`, `warming: false`, catalog `lfm3:1.7b`; `config/requirements-full.txt` (407 pins, numpy 2.5.5, no torch/docling/onnxruntime/markitdown/magika/yearfrac/xlcalculator, RapidOCR 3.10.1 on OpenVINO 2026.5.1, Tika 3.4.0, LiteLLM 1.115.1, Qdrant 1.21.0, PyMuPDF 2.3 trio `--no-deps`); `--cap-add KILL` tini fix (CapBnd `…10e2`); new default agent pack (5 agents, 4 skills, 5 commands) with per-file missing-only recursive seeding; tmux truecolour gate/attach fix; `OCS_BASE_API` 27→31, `TEST_API` 24→25 | `RELEASE_v0.44-KIDELO` (published) |
