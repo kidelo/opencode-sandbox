@@ -6,7 +6,8 @@ The **living** release document for the `opencode-sandbox` fork.
 release (see AGENTS.md → "Release notes"). When publishing on GitHub: paste
 the newest section into the release body and tag `RELEASE_v<X.Y>-KIDELO`.
 
-Last published GitHub releases: `RELEASE_v0.45-KIDELO` (2026-12-26),
+Last published GitHub releases: `RELEASE_v0.46-KIDELO` (2026-12-26),
+`RELEASE_v0.45-KIDELO` (2026-12-26),
 `RELEASE_v0.44-KIDELO` (2026-12-26),
 `RELEASE_V0.43-KIDELO` (2026-12-21),
 `RELEASE_V0.39-KIDELO` (2026-12-18),
@@ -36,6 +37,35 @@ Last published GitHub releases: `RELEASE_v0.45-KIDELO` (2026-12-26),
 Releases v0.2–v0.6 and v0.12–v0.13 below are local milestones shipped in the
 repo without GitHub release tags. v0.19–v0.22 and v0.10 carry local git tags
 but have no published GitHub release.
+
+---
+## v0.46 — DCP plugin fixed in both bases, planning-with-files plugin, tmux truecolour fix, Muse Glimmer 1.5 standard model
+
+**Highlights**
+
+- **DCP plugin load failure fixed (both opencode bases).** Three bugs: both templates pointed at the non-existent `/opt/ocs/opencode-dynamic-context-pruning` (the bake extracts to `/opt/ocs/opencode-dcp`); the tarball was extracted bare — `dist/index.js` externalizes `@opencode-ai/plugin` and failed with `ERR_MODULE_NOT_FOUND`; and `ensure_base_image()` built `_dcp_flags` but never expanded them in `docker build`, so `DCP_SHA256` always fell back to `none`. Both templates now use `file:///opt/ocs/opencode-dcp`; both Dockerfiles install the runtime deps in two steps (`npm install --omit=dev --ignore-scripts --legacy-peer-deps`, then `npm install --no-save … '@opencode-ai/plugin@^1.18.29'`) plus a build-time `node` import smoke; `bin/ocs-rebuild-container` passes `DCP_SHA256` for both bases with `ocs-opencode-minimal-dcp` / `ocs-opencode-full-dcp` reuse labels. `OCS_BASE_API` 31→32. Verified: `DCP OK [ 'default' ]` in both rebuilt bases, 0 `failed to load plugin` (except the expected minimal-only LSP entry) in a fresh minimal container, `compress` tool executed live.
+- **planning-with-files plugin baked into both opencode bases** (`OthmanAdi/planning-with-files`, npm `opencode-planning-with-files` v1.2.3): per-turn plan injection, write reminders, compaction flush, session-idle completion gate, `pwf_init`/`pwf_status`/`pwf_check` tools. Single `npm install` (only runtime dep `zod`) + build-time import smoke; `PWF_VERSION`/`PWF_SHA256` single source in `bin/ocs-rebuild-container`, `ensure_pwf_plugin_tarball()`, `ocs-opencode-minimal-pwf` / `ocs-opencode-full-pwf` reuse labels, `file:///opt/ocs/opencode-planning-with-files` in both templates. Paired with the seeded OpenCode-native `planning-with-files` skill and `pwf` / `pwf-status` commands (13 skills, 7 commands total). Verified: `PWF OK [ 'PlanningWithFiles', 'default' ]` in both bases, `pwf_status` executed live.
+- **Default agents now picker-visible.** All five `config/default-agents/*.md` changed from `mode: subagent` to `mode: all` (only the built-in `build`/`plan` were `primary`, so the TUI picker hid the custom agents) and the unsupported `temperature:` frontmatter was dropped.
+- **tmux truecolour / attach fix** (`bin/ocs-interactive`): host `TERM` values outside the container's 12-entry terminfo set (alacritty, ghostty, kitty, wezterm, foot, …) are normalized to `xterm-256color` (without a loadable terminfo the tmux client renders nothing); `term_is_truecolor()` now also accepts `xterm*`/`tmux*`/`screen*` without `COLORTERM`, so MobaXterm (`TERM=xterm`) and host-tmux (`TERM=tmux-256color`) take the `terminal-features …:RGB` path. Verified empirically with `38;2;`/`48;2;` sequences for all four host environments.
+- **Standard model is now `muse-glimmer-1.5:latest`** (Ollama, context fixed at `131072`, output `16384`) — first catalog entry in both `config/opencode.jsonc` and `config/opencode.litellm.jsonc` so pi/codex/claude first-entry fallbacks stay on the standard model; both Qwen4 catalog entries removed from both templates (the LiteLLM template's `litellm/qwen-ollama` pins are untouched). Docs synced (README/HOWTO/AGENTS/ARCHITECTURE/config template).
+
+**Upgrade steps**
+
+- Run `ocs rebuild` on opencode projects — both `ocs-opencode-minimal` and `ocs-opencode-full` re-bake once (host needs internet at rebuild time only for the plugin tarballs; the sandbox stays offline). Existing seeded `.opencode/agents/*.md` with `mode: subagent` are not overwritten (per-file missing-only seeding) — delete the stale seeded files once to pick up `mode: all`.
+
+**Breaking changes**
+
+- The Qwen4 catalog entries are gone; projects pinning `Qwen4 …` must switch to `ollama/muse-glimmer-1.5:latest` (or another catalog entry). DCP's config path remains `$OPENCODE_CONFIG_DIR/dcp.jsonc` (unchanged).
+
+**Verification**
+
+- Full rebuild (`./ocs rebuild`) and minimal rebuild (`./ocs rebuild test02`) both EXIT=0; `opencode v2.6.7`; node import smokes `DCP OK [ 'default' ]` and `PWF OK [ 'PlanningWithFiles', 'default' ]` in both bases. Fresh minimal-container E2E: all 5 agents `mode: all`, 7 commands, 13 skills incl. `planning-with-files/SKILL.md`, 0 `failed to load plugin`, `opencode run -m ollama/muse-glimmer-1.5:latest` rc=0 with `pwf_status` and `compress` tools executed. tmux pty probes: RGB passthrough (`38;2;`/`48;2;`, 0× 256-palette) for `xterm-256color`, `tmux-256color`, `xterm` and normalized alacritty/ghostty/kitty values. `shellcheck ocs bin/* bin/shared docker/entrypoint.sh` clean; both JSONC templates parse.
+
+**Release metadata**
+
+- Tag (pending publish): `RELEASE_v0.46-KIDELO`
+- Date: 2026-12-26
+- Commit: `<filled in the mark-published commit>`
 
 ---
 ## v0.45 — Review/Python default skills (waybarrios + Jeffallan)
@@ -2114,6 +2144,7 @@ install — the container keeps being the only place OpenCode runs.
 
 | Release | Theme | Tag |
 |---|---|---|
+| **v0.46** | **DCP plugin fixed in both bases + planning-with-files plugin + tmux truecolour fix + Muse Glimmer 1.5 standard model** — templates pointed at `/opt/ocs/opencode-dcp`, two-step `npm install` + build-time import smoke for DCP in both Dockerfiles, `_dcp_flags` actually expanded in `docker build`, `ocs-opencode-*-dcp` reuse labels, `OCS_BASE_API` 31→32; `opencode-planning-with-files` v1.2.3 baked into both bases (`PWF_VERSION`/`PWF_SHA256`, `ensure_pwf_plugin_tarball()`, `ocs-opencode-*-pwf` labels) with seeded skill + `pwf`/`pwf-status` commands (13 skills, 7 commands); default agents `mode: subagent`→`mode: all`, `temperature:` dropped; `bin/ocs-interactive` normalizes unknown host `TERM` to `xterm-256color` and `term_is_truecolor()` accepts `xterm*`/`tmux*`/`screen*` without `COLORTERM` (MobaXterm/host-tmux RGB verified); standard model `ollama/muse-glimmer-1.5:latest` (context `131072`) first in both templates, Qwen4 catalog entries removed (LiteLLM `litellm/qwen-ollama` pins untouched) | (unpublished) |
 | **v0.45** | **Review/Python default skills** — 7 skills added to `config/default-skills/` (11 total): `code-review`, `code-reviewer`, `security-review`, `code-quality`, `code-architect`, `differential-review` (+4 companions) from `waybarrios/opencode-power-pack` (567★) and `python-pro` (+5 `references/`) from `Jeffallan/claude-skills` (12,802★); Codex-only `agents/openai.yaml` dropped, duplicate Jeffallan review skills skipped; seed-only, no rebuild/`OCS_BASE_API`/`TEST_API` bump; README/HOWTO/AGENTS default-seed docs synced (first-run-only `reviewer` + `todo-workflow` wording removed) | `RELEASE_v0.45-KIDELO` (published) |
 | **v0.44** | **OpenCode 2.6.7 + pinned Python freeze (numpy 2.x) + autonomous-engineering agent pack** — opencode 2.4.4→2.6.7 with `policies` (replacing `enabled_providers`), `compaction`, `tool_output`, `media.image`, `warming: false`, catalog `lfm3:1.7b`; `config/requirements-full.txt` (407 pins, numpy 2.5.5, no torch/docling/onnxruntime/markitdown/magika/yearfrac/xlcalculator, RapidOCR 3.10.1 on OpenVINO 2026.5.1, Tika 3.4.0, LiteLLM 1.115.1, Qdrant 1.21.0, PyMuPDF 2.3 trio `--no-deps`); `--cap-add KILL` tini fix (CapBnd `…10e2`); new default agent pack (5 agents, 4 skills, 5 commands) with per-file missing-only recursive seeding; tmux truecolour gate/attach fix; `OCS_BASE_API` 27→31, `TEST_API` 24→25 | `RELEASE_v0.44-KIDELO` (published) |
 | **v0.43** | **DCP `COPY` filename fix + README/AGENTS consolidation** — `config/opencode-full.Dockerfile` now copies `config/plugin-dcp.tar.gz` (what `ensure_dcp_plugin_tarball()` writes) instead of the nonexistent `opencode-dcp.tar.gz`; README plugin/toolchain paragraphs collapsed into tables, AGENTS pi extensions into one table, duplicate `seccomp` sentence removed | `RELEASE_V0.43-KIDELO` (published) |

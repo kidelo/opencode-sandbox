@@ -51,7 +51,8 @@
     "todo": true
   },
 
-  // Three community plugins, all baked into ocs-opencode-full:
+  // Four community plugins (LSP + LiteLLM: ocs-opencode-full only;
+  // DCP + planning-with-files: both opencode bases):
   // - opencode-v2-lsp-support (christensenjairus): the V1-style `lsp` tool +
   //   post-edit diagnostics (pyright reference server);
   // - opencode-plugin-litellm (yuseferi/opencode-litellm): LiteLLM proxy
@@ -59,7 +60,7 @@
   //   /v1/model/info when available) on top of the static catalog below,
   //   Bearer auth from LITELLM_API_KEY (env-passthrough), trace headers on
   //   every request;
-  // - opencode-dynamic-context-pruning (tarquinen): the DCP plugin does NOT
+  // - opencode-dcp (tarquinen): the DCP plugin does NOT
   //   trim chunks by recency. It has a model-driven `compress` tool (replaces
   //   stale conversation spans with summaries; nudged toward it by reminders
   //   once context approaches `maxContextLimit`) plus two automatic prune
@@ -69,16 +70,20 @@
   //   placeholders in the outgoing request — the on-disk session history is
   //   never modified. Its config lives in
   //   $OPENCODE_CONFIG_DIR/dcp.jsonc (defaults maxContextLimit 100000 /
-  //   minContextLimit 50000 for the 128k Qwen4 model).
-  // Only the `full` profile carries the bakes; the minimal image has no
-  // plugin at those paths — verified: opencode 2.6.7 logs a WARN and starts
-  // cleanly with an unresolvable plugins entry, so the wiring is safe for
-  // every profile (the static models catalog is the minimal-profile safety
-  // net; the plugin only ADDS discovered models on top of it).
+  //   minContextLimit 50000 for the 128k Muse Glimmer 1.5 model).
+  // Only the `full` profile carries the LSP + LiteLLM bakes; the minimal
+  // image has no plugin at those paths — verified: opencode 2.6.7 logs a
+  // WARN and starts cleanly with an unresolvable plugins entry, so the
+  // wiring is safe for every profile (the static models catalog is the
+  // minimal-profile safety net; the LiteLLM plugin only ADDS discovered
+  // models on top of it). DCP + planning-with-files are baked into both
+  // opencode bases (with a Node runtime), so their entries resolve in
+  // every opencode profile.
   "plugins": [
     "file:///opt/ocs/opencode-v2-lsp-support",
     "file:///opt/ocs/opencode-plugin-litellm",
-    "file:///opt/ocs/opencode-dynamic-context-pruning"
+    "file:///opt/ocs/opencode-dcp",
+    "file:///opt/ocs/opencode-planning-with-files"
   ],
 
   // The plugin reads this V1-shaped `lsp` map itself (OpenCode V2 ships no
@@ -153,9 +158,9 @@
       // the first catalog id (claude-model artifact). Edit this map once;
       // every engine follows.
       "models": {
-        "hf.co/bartowski/Qwen4-35B-A3B-GGUF:Qwen4-35B-A3B-IQ3_XXS.gguf": {
-          "name": "Qwen4 35B IQ3",
-          "modelID": "hf.co/bartowski/Qwen4-35B-A3B-GGUF:Qwen4-35B-A3B-IQ3_XXS.gguf",
+        "muse-glimmer-1.5:latest": {
+          "name": "Muse Glimmer 1.5",
+          "modelID": "muse-glimmer-1.5:latest",
           "limit": {
             "context": 131072,
             "output": 16384
@@ -173,15 +178,6 @@
         "hf.co/bartowski/Qwen3.8-27B-GGUF:IQ3_XXS": {
           "name": "Qwen3.8 27B IQ3",
           "modelID": "hf.co/bartowski/Qwen3.8-27B-GGUF:IQ3_XXS",
-          "limit": {
-            "context": 131072,
-            "output": 16384
-          }
-        },
-
-        "hf.co/bartowski/Qwen4-35B-A3B-GGUF:Qwen4-35B-A3B-IQ2_XS.gguf": {
-          "name": "Qwen4 35B IQ2",
-          "modelID": "hf.co/bartowski/Qwen4-35B-A3B-GGUF:Qwen4-35B-A3B-IQ2_XS.gguf",
           "limit": {
             "context": 131072,
             "output": 16384
@@ -254,7 +250,7 @@
       // auto-discovers the proxy's models at runtime (they are injected on
       // top of this static map — entries defined here win over discovered
       // ones with the same key). This catalog stays the safety net for the
-      // minimal profile (no Node → no plugin → no discovery).
+      // minimal profile (no LiteLLM plugin bake → no discovery).
       "models": {
         "qwen-ollama": {
           "name": "Qwen via LiteLLM",

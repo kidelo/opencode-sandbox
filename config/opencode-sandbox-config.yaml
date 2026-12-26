@@ -54,7 +54,7 @@ dockerfile: opencode-full
 # timeout:     0          # wall-clock seconds for 'ocs tui' / 'ocs run'. 0 = no limit.
 #                         # The agent-DNS gate, NoNewPrivs, and the cgroup
 #                         # memory/cpus/pids limits are NOT affected by timeout.
-# model: ollama/hf.co/bartowski/Qwen4-35B-A3B-GGUF:Qwen4-35B-A3B-IQ3_XXS.gguf
+# model: ollama/muse-glimmer-1.5:latest
 #                         # -m pin for 'ocs tui' and 'ocs run'. When unset,
 #                         # the top-level 'model' pin in config/opencode.jsonc
 #                         # applies (read via jsonc_model() in bin/shared —

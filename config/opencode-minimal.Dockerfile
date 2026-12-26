@@ -9,8 +9,9 @@
 #
 # This is the opencode engine's MINIMAL floor: the NEUTRAL shared base
 # (ocs-base, config/base.Dockerfile — harness apt set + dev user + dirs, NO
-# engine CLI) PLUS the opencode CLI. It is the base of the `minimal` profile
-# and the engine floor the `full` opencode chain (ocs-opencode-full) mirrors.
+# engine CLI) PLUS the opencode CLI and the DCP plugin bake (which needs a
+# Node runtime). It is the base of the `minimal` profile and the engine
+# floor the `full` opencode chain (ocs-opencode-full) mirrors.
 #
 # Why a separate engine floor: the opencode CLI download is the expensive,
 # project-independent opencode layer. The NEUTRAL ocs-base deliberately does
@@ -59,5 +60,79 @@ RUN curl -fsSL https://opencode.ai/v2/install | bash -s -- --no-modify-path --ve
     && chmod a+rx /usr/local/bin/opencode \
     && opencode_ver="$(opencode --version)" \
     && [ "${opencode_ver#opencode v}" = "${OPENCODE_BUILD_VERSION}" ]
+
+# --- Node.js runtime (for the DCP plugin below) --------------------------------
+# The DCP plugin's dist/index.js is ESM and needs Node on PATH. The minimal
+# floor bakes the pinned Node tarball (same v24.22.3 as opencode-full /
+# pi bases) — it stays engine-local here, NOT in the neutral ocs-base.
+ARG NODE_VERSION="v24.22.3"
+RUN set -e ; \
+    NODE_DIST="node-${NODE_VERSION}-linux-x64.tar.gz" ; \
+    curl -fsSL "https://nodejs.org/dist/${NODE_VERSION}/${NODE_DIST}" \
+    | tar -xzf - -C /usr/local --strip-components=1 \
+    && chmod +x /usr/local/bin/node /usr/local/bin/npm /usr/local/bin/npx
+
+# --- DCP plugin (opencode-specific, SHA-checked) ---
+# tarquinen/opencode-dcp — Dynamic Context Pruning: a model-driven `compress`
+# tool plus automatic deduplication/purgeErrors pruning on each LLM fetch.
+# Its config is $OPENCODE_CONFIG_DIR/dcp.jsonc (defaults maxContextLimit
+# 100000 / minContextLimit 50000 for the 128k Muse Glimmer 1.5 model). The tarball has
+# a single top-level dir `opencode-dcp/` (repacked npm `package/` layout),
+# so it is extracted without --strip-components.
+# Build arg: SHA256 of the pinned tarball ("none" = skip the integrity
+# check — see AGENTS.md "OpenCode DCP plugin").
+# dist/index.js externalizes @opencode-ai/plugin (a peer/dev dependency of
+# the plugin, NOT in its `dependencies`) and @anthropic-ai/tokenizer, so a
+# bare extract cannot load: the runtime deps are installed from the plugin's
+# own package.json and @opencode-ai/plugin is added with --no-save (the
+# package.json is left untouched). The build-time import smoke fails the
+# build if the result is unloadable.
+ARG DCP_SHA256="none"
+COPY plugin-dcp.tar.gz /opt/ocs/opencode-dcp.tar.gz
+RUN chmod a+r /opt/ocs/opencode-dcp.tar.gz \
+    && if [ "${DCP_SHA256}" != "none" ]; then \
+           printf '%s  %s\n' "${DCP_SHA256}" /opt/ocs/opencode-dcp.tar.gz \
+             | sha256sum -c - ; \
+         else \
+           echo "WARNING: DCP_SHA256 unset — plugin installed WITHOUT integrity check (see AGENTS.md)"; \
+         fi \
+    && tar -xzf /opt/ocs/opencode-dcp.tar.gz -C /opt/ocs \
+    && rm /opt/ocs/opencode-dcp.tar.gz \
+    && cd /opt/ocs/opencode-dcp \
+    && npm install --omit=dev --ignore-scripts --legacy-peer-deps --no-audit --no-fund \
+    && npm install --no-save --ignore-scripts --legacy-peer-deps --no-audit --no-fund '@opencode-ai/plugin@^1.18.29' \
+    && node -e 'import("/opt/ocs/opencode-dcp/dist/index.js").then(m=>{if(!m.default)process.exit(1)}).catch(e=>{console.error(e);process.exit(1)})' \
+    && rm -rf /root/.npm \
+    && chmod -R a+rX /opt/ocs/opencode-dcp
+
+# --- planning-with-files plugin (opencode-specific, SHA-checked) ---
+# OthmanAdi/planning-with-files (npm package
+# `opencode-planning-with-files`) — per-turn plan injection, write
+# reminders, compaction flush, a session-idle completion gate, and the
+# pwf_init / pwf_status / pwf_check tools. The tarball has a single
+# top-level dir `opencode-planning-with-files/` (repacked npm `package/`
+# layout), so it is extracted without --strip-components. Its only
+# runtime dependency is `zod` (a plain dependency), so a single
+# `npm install --omit=dev` suffices — unlike DCP, no peer/dev
+# dependency has to be added by hand. The build-time import smoke fails
+# the build if the result is unloadable. Build arg: SHA256 of the
+# pinned tarball ("none" = skip the integrity check — see AGENTS.md
+# "OpenCode planning-with-files plugin").
+ARG PWF_SHA256="none"
+COPY plugin-pwf.tar.gz /opt/ocs/opencode-planning-with-files.tar.gz
+RUN chmod a+r /opt/ocs/opencode-planning-with-files.tar.gz \
+    && if [ "${PWF_SHA256}" != "none" ]; then \
+           printf '%s  %s\n' "${PWF_SHA256}" /opt/ocs/opencode-planning-with-files.tar.gz \
+             | sha256sum -c - ; \
+         else \
+           echo "WARNING: PWF_SHA256 unset — plugin installed WITHOUT integrity check (see AGENTS.md)"; \
+         fi \
+    && tar -xzf /opt/ocs/opencode-planning-with-files.tar.gz -C /opt/ocs \
+    && rm /opt/ocs/opencode-planning-with-files.tar.gz \
+    && cd /opt/ocs/opencode-planning-with-files \
+    && npm install --omit=dev --ignore-scripts --legacy-peer-deps --no-audit --no-fund \
+    && node -e 'import("/opt/ocs/opencode-planning-with-files/dist/index.js").then(m=>{if(!m.default)process.exit(1)}).catch(e=>{console.error(e);process.exit(1)})' \
+    && rm -rf /root/.npm \
+    && chmod -R a+rX /opt/ocs/opencode-planning-with-files
 
 WORKDIR ${WORKSPACE_DIR}

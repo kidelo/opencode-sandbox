@@ -929,7 +929,7 @@ fi
 # re-bakes it too. The codex/claude chains work the same way
 # (OCS_CODEX_BASE_DEPS / OCS_CLAUDE_BASE_DEPS + the *-full
 # ocs-<engine>-upstream-api stamp).
-OCS_BASE_API="31"
+OCS_BASE_API="32"
 # Single source of the glab (GitLab CLI) bake pinned into ocs-base
 # (config/base.Dockerfile). GLAB_VERSION is the release tag; GLAB_SHA256 is
 # the sha256 of the pinned linux_amd64 .deb fetched from the GitLab generic
@@ -952,17 +952,30 @@ GLAB_SHA256="e2eba0ce951b1cdf96b7f7b5a81a6048df38f7ee9b62013c771cfbf9c8302a05"
 # change re-bakes ocs-opencode-full even when OCS_BASE_API is untouched.
 LITELLM_PLUGIN_VERSION="1.13.0"
 LITELLM_PLUGIN_SHA256="3649c364a69b2b843775228234d0d4585491e9c7fb3101b4603c0f6ecae06e30"
-# Single source of the DCP plugin bake pinned into ocs-opencode-full
-# (config/opencode-full.Dockerfile). DCP_VERSION is the npm release tag;
-# DCP_SHA256 is the sha256 of the RAW registry tarball — the integrity check
-# runs against the FETCHED file before repacking; the repacked tarball gets a
-# different sha (gzip nondeterminism + the renamed top-level dir), so it is
-# never compared to this pin. Bump BOTH whenever the bake changes; DCP_VERSION
-# is stamped as part of the ocs-opencode-full-dcp reuse key
-# ("<version>:<sha>") so a plugin-only change re-bakes ocs-opencode-full even
-# when OCS_BASE_API is untouched (the LiteLLM pattern).
+# Single source of the DCP plugin bake pinned into BOTH opencode bases
+# (config/opencode-minimal.Dockerfile + config/opencode-full.Dockerfile).
+# DCP_VERSION is the npm release tag; DCP_SHA256 is the sha256 of the RAW
+# registry tarball — the integrity check runs against the FETCHED file
+# before repacking; the repacked tarball gets a different sha (gzip
+# nondeterminism + the renamed top-level dir), so it is never compared to
+# this pin. Bump BOTH whenever the bake changes; DCP_VERSION is stamped as
+# part of the ocs-opencode-minimal-dcp / ocs-opencode-full-dcp reuse keys
+# ("<version>:<sha>") so a plugin-only change re-bakes the bases even when
+# OCS_BASE_API is untouched (the LiteLLM pattern).
 DCP_VERSION="3.2.2"
 DCP_SHA256="deffbfa37a079180998f6f8a6f86f4b2c04f53c650f667e5ab4f035754406933"
+# Single source of the planning-with-files plugin bake pinned into BOTH
+# opencode bases (config/opencode-minimal.Dockerfile +
+# config/opencode-full.Dockerfile). PWF_VERSION is the npm release tag;
+# PWF_SHA256 is the sha256 of the RAW registry tarball — the integrity
+# check runs against the FETCHED file before repacking (the repacked
+# tarball gets a different sha, so it is never compared to this pin).
+# Bump BOTH whenever the bake changes; PWF_VERSION is stamped as part of
+# the ocs-opencode-minimal-pwf / ocs-opencode-full-pwf reuse keys
+# ("<version>:<sha>") so a plugin-only change re-bakes the bases even
+# when OCS_BASE_API is untouched (the DCP pattern).
+PWF_VERSION="1.2.3"
+PWF_SHA256="051d2d487e87e05139f5fac945685770278e94b9956a0be5ba88830fefe09030"
 OPENCODE_BUILD_VERSION="2.6.7"
 # Single source of the pi-bake stack version (stamped as the ocs-pi-deps label
 # and checked in the pi-base reuse keys): the pi CLI + extra plugins baked
@@ -1040,7 +1053,8 @@ ensure_base_image() {
   local lsp_sha="${3:-}"
   local litellm_sha="${4:-}"
   local dcp_sha="${5:-}"
-  local base_uid="" base_gid="" base_api="" base_locale="" base_lsp_sha="" base_litellm_sha="" base_glab=""
+  local pwf_sha="${6:-}"
+  local base_uid="" base_gid="" base_api="" base_locale="" base_lsp_sha="" base_litellm_sha="" base_dcp_sha="" base_minimal_dcp_sha="" base_pwf_sha="" base_minimal_pwf_sha="" base_glab=""
   # `|| true`: inspect exits non-zero when the base image does not exist YET —
   # that is exactly the first-build case, not an error. (A bare assignment
   # with a failing command substitution would abort the script under set -e.)
@@ -1059,6 +1073,15 @@ ensure_base_image() {
   if [[ "${tag}" == "ocs-opencode-full" ]]; then
     base_lsp_sha="$("${CONTAINER_RUNTIME}" image inspect --format '{{index .Config.Labels "ocs-opencode-full-lsp"}}' "${tag}" 2>/dev/null)" || true
     base_litellm_sha="$("${CONTAINER_RUNTIME}" image inspect --format '{{index .Config.Labels "ocs-opencode-full-litellm"}}' "${tag}" 2>/dev/null)" || true
+    base_dcp_sha="$("${CONTAINER_RUNTIME}" image inspect --format '{{index .Config.Labels "ocs-opencode-full-dcp"}}' "${tag}" 2>/dev/null)" || true
+    base_pwf_sha="$("${CONTAINER_RUNTIME}" image inspect --format '{{index .Config.Labels "ocs-opencode-full-pwf"}}' "${tag}" 2>/dev/null)" || true
+  fi
+  # ocs-opencode-minimal stamps the DCP + planning-with-files bake reuse
+  # keys as well (the minimal base carries the same plugin bakes + Node
+  # runtime).
+  if [[ "${tag}" == "ocs-opencode-minimal" ]]; then
+    base_minimal_dcp_sha="$("${CONTAINER_RUNTIME}" image inspect --format '{{index .Config.Labels "ocs-opencode-minimal-dcp"}}' "${tag}" 2>/dev/null)" || true
+    base_minimal_pwf_sha="$("${CONTAINER_RUNTIME}" image inspect --format '{{index .Config.Labels "ocs-opencode-minimal-pwf"}}' "${tag}" 2>/dev/null)" || true
   fi
   # ocs-base stamps the glab bake version + sha ("<version>:<sha>") as its
   # reuse key — a glab-only change re-bakes ocs-base even when OCS_BASE_API
@@ -1069,6 +1092,10 @@ ensure_base_image() {
   if [[ "${base_uid}" == "${USER_ID}" && "${base_gid}" == "${GROUP_ID}" && "${base_api}" == "${OCS_BASE_API}" && "${base_locale}" == "${HOST_LOCALES}|${HOST_LOCALE_DEFAULT}" ]]; then
     if [[ "${tag}" != "ocs-opencode-full" || "${base_lsp_sha}" == "${lsp_sha:-none}" ]] \
        && [[ "${tag}" != "ocs-opencode-full" || "${base_litellm_sha}" == "${LITELLM_PLUGIN_VERSION}:${litellm_sha:-none}" ]] \
+       && [[ "${tag}" != "ocs-opencode-full" || "${base_dcp_sha}" == "${DCP_VERSION}:${dcp_sha:-none}" ]] \
+       && [[ "${tag}" != "ocs-opencode-full" || "${base_pwf_sha}" == "${PWF_VERSION}:${pwf_sha:-none}" ]] \
+       && [[ "${tag}" != "ocs-opencode-minimal" || "${base_minimal_dcp_sha}" == "${DCP_VERSION}:${dcp_sha:-none}" ]] \
+       && [[ "${tag}" != "ocs-opencode-minimal" || "${base_minimal_pwf_sha}" == "${PWF_VERSION}:${pwf_sha:-none}" ]] \
        && { [[ "${tag}" != "ocs-base" ]] || [[ "${base_glab}" == "${GLAB_VERSION}:${GLAB_SHA256}" ]]; }; then
       echo "  ✓ Reusing precompiled base image '${tag}' — skipping its shared layers"
       return 0
@@ -1103,16 +1130,40 @@ ensure_base_image() {
       --label "ocs-opencode-full-litellm=${LITELLM_PLUGIN_VERSION}:${litellm_sha:-none}"
     )
   fi
-  # ocs-opencode-full also bakes the DCP plugin tarball (config/
+  # Both opencode bases bake the DCP plugin tarball (config/
   # plugin-dcp.tar.gz): the DCP_SHA256 build arg enables the Dockerfile's
   # `sha256sum -c`; the "<version>:<sha>" label is the reuse key
-  # (ocs-opencode-full-dcp) — a plugin-only change re-bakes ocs-opencode-full
-  # even without an OCS_BASE_API bump (the LiteLLM pattern).
+  # (ocs-opencode-minimal-dcp / ocs-opencode-full-dcp) — a plugin-only
+  # change re-bakes the bases even without an OCS_BASE_API bump (the
+  # LiteLLM pattern).
   local _dcp_flags=()
   if [[ "${tag}" == "ocs-opencode-full" ]]; then
     _dcp_flags+=(
       --build-arg "DCP_SHA256=${dcp_sha:-none}"
       --label "ocs-opencode-full-dcp=${DCP_VERSION}:${dcp_sha:-none}"
+    )
+  elif [[ "${tag}" == "ocs-opencode-minimal" ]]; then
+    _dcp_flags+=(
+      --build-arg "DCP_SHA256=${dcp_sha:-none}"
+      --label "ocs-opencode-minimal-dcp=${DCP_VERSION}:${dcp_sha:-none}"
+    )
+  fi
+  # Both opencode bases bake the planning-with-files plugin tarball
+  # (config/plugin-pwf.tar.gz): the PWF_SHA256 build arg enables the
+  # Dockerfile's `sha256sum -c`; the "<version>:<sha>" label is the reuse
+  # key (ocs-opencode-minimal-pwf / ocs-opencode-full-pwf) — a plugin-only
+  # change re-bakes the bases even without an OCS_BASE_API bump (the DCP
+  # pattern).
+  local _pwf_flags=()
+  if [[ "${tag}" == "ocs-opencode-full" ]]; then
+    _pwf_flags+=(
+      --build-arg "PWF_SHA256=${pwf_sha:-none}"
+      --label "ocs-opencode-full-pwf=${PWF_VERSION}:${pwf_sha:-none}"
+    )
+  elif [[ "${tag}" == "ocs-opencode-minimal" ]]; then
+    _pwf_flags+=(
+      --build-arg "PWF_SHA256=${pwf_sha:-none}"
+      --label "ocs-opencode-minimal-pwf=${PWF_VERSION}:${pwf_sha:-none}"
     )
   fi
   # ocs-base bakes glab from the pinned GitLab release .deb (config/
@@ -1135,6 +1186,8 @@ ensure_base_image() {
     --build-arg "OCS_DEFAULT_LOCALE=${HOST_LOCALE_DEFAULT}" \
     ${_lsp_flags[@]+"${_lsp_flags[@]}"} \
     ${_litellm_flags[@]+"${_litellm_flags[@]}"} \
+    ${_dcp_flags[@]+"${_dcp_flags[@]}"} \
+    ${_pwf_flags[@]+"${_pwf_flags[@]}"} \
     ${_glab_flags[@]+"${_glab_flags[@]}"} \
     --label "ocs-base-uid=${USER_ID}" \
     --label "ocs-base-gid=${GROUP_ID}" \
@@ -1293,18 +1346,22 @@ ensure_litellm_plugin_tarball() {
 }
 
 # --- DCP plugin (opencode-specific, SHA-checked) ---
-# config/opencode-full.Dockerfile does `COPY plugin-dcp.tar.gz` — the
+# Both opencode bases (config/opencode-minimal.Dockerfile +
+# config/opencode-full.Dockerfile) do `COPY plugin-dcp.tar.gz` — the
 # community DCP plugin (npm package `@tarquinen/opencode-dcp`; V2-native
 # Dynamic Context Pruning for OpenCode; compress/dedup/purge context tools,
-# auto-compress; loads the TypeScript source directly; baked under
-# /opt/ocs/opencode-dcp). It reads its own config $OPENCODE_CONFIG_DIR/dcp.jsonc
-# (OPENCODE_CONFIG_DIR is exported by docker/entrypoint.sh). The tarball has a
-# single top-level dir `package/` (npm convention — verified on 3.2.2), so this
-# repacks it under the fixed dir name `opencode-dcp/` — same pattern as the
-# LiteLLM plugin above, and the Dockerfile extracts it WITHOUT --strip-components.
-# DCP_VERSION / DCP_SHA256 are single sources here (bump both whenever the bake
-# changes); the `ocs-opencode-full-dcp` label (see ensure_base_image below) is
-# the reuse key — a plugin-only change re-bakes the base even without an
+# auto-compress; baked under /opt/ocs/opencode-dcp). It reads its own config
+# $OPENCODE_CONFIG_DIR/dcp.jsonc (OPENCODE_CONFIG_DIR is exported by
+# docker/entrypoint.sh). The tarball has a single top-level dir `package/`
+# (npm convention — verified on 3.2.2), so this repacks it under the fixed
+# dir name `opencode-dcp/` — same pattern as the LiteLLM plugin above, and
+# the Dockerfiles extract it WITHOUT --strip-components. The bake installs
+# the plugin's runtime deps and smoke-imports dist/index.js (a bare
+# extract cannot load — @opencode-ai/plugin is a peer/dev dependency).
+# DCP_VERSION / DCP_SHA256 are single sources here (bump both whenever the
+# bake changes); the `ocs-opencode-minimal-dcp` /
+# `ocs-opencode-full-dcp` labels (see ensure_base_image below) are the reuse
+# keys — a plugin-only change re-bakes the bases even without an
 # OCS_BASE_API bump (the LiteLLM pattern).
 DCP_PLUGIN_SOURCE_URL="https://registry.npmjs.org/@tarquinen/opencode-dcp/-/opencode-dcp-${DCP_VERSION}.tgz"
 
@@ -1365,6 +1422,90 @@ ensure_dcp_plugin_tarball() {
     return 1
   fi
   if ! tar -czf "${tfile}" -C "${tmp}" opencode-dcp; then
+    echo "ERROR: could not write ${tfile}." >&2
+    rm -rf "${tmp}"
+    return 1
+  fi
+  sha="$(sha256sum "${tfile}" | awk '{print $1}')"
+  rm -rf "${tmp}"
+  printf '%s\n' "${sha}"
+}
+# --- planning-with-files plugin tarball (both opencode bases) ---------------
+# config/opencode-minimal.Dockerfile + config/opencode-full.Dockerfile do
+# `COPY plugin-pwf.tar.gz` — OthmanAdi/planning-with-files (npm package
+# `opencode-planning-with-files`: per-turn plan injection, write reminders,
+# compaction flush, session-idle completion gate, pwf_init/pwf_status/
+# pwf_check tools). The tarball must be in the build context (config/).
+# This fetches it when missing and returns the sha256 of the final
+# config/plugin-pwf.tar.gz (empty if the file was already there). The
+# layout must match the Dockerfiles: the tarball has a single top-level
+# dir `opencode-planning-with-files/` — same pattern as the DCP plugin
+# above, and the Dockerfiles extract it WITHOUT --strip-components. The
+# bake installs the plugin's only runtime dependency (`zod`) and
+# smoke-imports dist/index.js. PWF_VERSION / PWF_SHA256 are single sources
+# here (bump both whenever the bake changes); the
+# `ocs-opencode-minimal-pwf` / `ocs-opencode-full-pwf` labels (see
+# ensure_base_image above) are the reuse keys — a plugin-only change
+# re-bakes the bases even without an OCS_BASE_API bump (the DCP pattern).
+PWF_PLUGIN_SOURCE_URL="https://registry.npmjs.org/opencode-planning-with-files/-/opencode-planning-with-files-${PWF_VERSION}.tgz"
+
+ensure_pwf_plugin_tarball() {
+  local tfile="${SANDBOX_HOME}/config/plugin-pwf.tar.gz"
+  local sha
+  if [[ -f "${tfile}" ]]; then
+    # Layout-validate an existing tarball (top-level opencode-planning-with-files/ with dist/index.js).
+    # NOTE: the listing is read via a command substitution — piping `tar | head`
+    # into `grep -q` trips the script's `pipefail` (grep -q exits on the first
+    # match, tar then dies of SIGPIPE → the whole pipeline returns 141 and
+    # `set -e` aborts the script).
+    local listing first_line
+    listing="$(tar -tzf "${tfile}" 2>/dev/null)" || true
+    first_line="${listing%%$'\n'*}"
+    if [[ "${first_line}" != "opencode-planning-with-files/" ]]; then
+      echo "ERROR: existing plugin-pwf.tar.gz has an unexpected layout (expected a top-level 'opencode-planning-with-files/' dir — repack it: tar -czf plugin-pwf.tar.gz opencode-planning-with-files)." >&2
+      return 1
+    fi
+    if ! printf '%s\n' "${listing}" | grep -q '^opencode-planning-with-files/dist/index\.js$'; then
+      echo "ERROR: existing plugin-pwf.tar.gz is missing dist/index.js (unexpected layout)." >&2
+      return 1
+    fi
+    sha="$(sha256sum "${tfile}" | awk '{print $1}')"
+    printf '%s\n' "${sha}"
+    return 0
+  fi
+  echo "Fetching the planning-with-files plugin tarball (${PWF_PLUGIN_SOURCE_URL}) ..." >&2
+  local tmp
+  tmp="$(mktemp -d)"
+  if ! curl -fsSL --max-time 120 "${PWF_PLUGIN_SOURCE_URL}" -o "${tmp}/src.tgz" 2>/dev/null \
+     || [[ ! -s "${tmp}/src.tgz" ]]; then
+    echo "ERROR: could not fetch the planning-with-files plugin tarball (see ${PWF_PLUGIN_SOURCE_URL})." >&2
+    echo "       Place a plugin-pwf.tar.gz (a top-level dir 'opencode-planning-with-files/') into config/ and re-run." >&2
+    rm -rf "${tmp}"
+    return 1
+  fi
+  # Verify the FETCH against the pinned raw-registry sha (PWF_SHA256) BEFORE
+  # repacking — the repacked file's sha differs by construction (gzip
+  # nondeterminism + the renamed top-level dir), so it is never compared to
+  # this pin. Matches the DCP plugin's two-sha-layer check above.
+  if ! sha="$(sha256sum "${tmp}/src.tgz" | awk '{print $1}')" || [[ "${sha}" != "${PWF_SHA256}" ]]; then
+    echo "ERROR: fetched planning-with-files tarball sha ${sha:0:12}... != pinned ${PWF_SHA256:0:12}... (registry content changed?)." >&2
+    echo "       Remove config/plugin-pwf.tar.gz and re-run after updating PWF_SHA256 in this script." >&2
+    rm -rf "${tmp}"
+    return 1
+  fi
+  if ! tar -xzf "${tmp}/src.tgz" -C "${tmp}" 2>/dev/null \
+     || [[ ! -f "${tmp}/package/dist/index.js" ]]; then
+    echo "ERROR: fetched planning-with-files tarball has an unexpected layout (expected a 'package/' dir with dist/index.js)." >&2
+    echo "       Place a correctly packed plugin-pwf.tar.gz into config/ and re-run." >&2
+    rm -rf "${tmp}"
+    return 1
+  fi
+  if ! mv "${tmp}/package" "${tmp}/opencode-planning-with-files"; then
+    echo "ERROR: could not repack the planning-with-files plugin dir." >&2
+    rm -rf "${tmp}"
+    return 1
+  fi
+  if ! tar -czf "${tfile}" -C "${tmp}" opencode-planning-with-files; then
     echo "ERROR: could not write ${tfile}." >&2
     rm -rf "${tmp}"
     return 1
@@ -1656,7 +1797,9 @@ case "${DOCKERFILE_NAME}" in
         ;;
       *)
         ensure_base_image "ocs-base" "${SANDBOX_HOME}/config/base.Dockerfile"
-        ensure_base_image "ocs-opencode-minimal" "${SANDBOX_HOME}/config/opencode-minimal.Dockerfile"
+        _dcp_sha="$(ensure_dcp_plugin_tarball)"
+        _pwf_sha="$(ensure_pwf_plugin_tarball)"
+        ensure_base_image "ocs-opencode-minimal" "${SANDBOX_HOME}/config/opencode-minimal.Dockerfile" "" "" "${_dcp_sha}" "${_pwf_sha}"
         ;;
     esac
     ;;
@@ -1666,11 +1809,14 @@ case "${DOCKERFILE_NAME}" in
     _lsp_sha="$(ensure_lsp_plugin_tarball)"
     _litellm_sha="$(ensure_litellm_plugin_tarball)"
     _dcp_sha="$(ensure_dcp_plugin_tarball)"
-    ensure_base_image "ocs-opencode-full" "${SANDBOX_HOME}/config/opencode-full.Dockerfile" "${_lsp_sha}" "${_litellm_sha}" "${_dcp_sha}"
+    _pwf_sha="$(ensure_pwf_plugin_tarball)"
+    ensure_base_image "ocs-opencode-full" "${SANDBOX_HOME}/config/opencode-full.Dockerfile" "${_lsp_sha}" "${_litellm_sha}" "${_dcp_sha}" "${_pwf_sha}"
     ;;
   *)
     ensure_base_image "ocs-base" "${SANDBOX_HOME}/config/base.Dockerfile"
-    ensure_base_image "ocs-opencode-minimal" "${SANDBOX_HOME}/config/opencode-minimal.Dockerfile"
+    _dcp_sha="$(ensure_dcp_plugin_tarball)"
+    _pwf_sha="$(ensure_pwf_plugin_tarball)"
+    ensure_base_image "ocs-opencode-minimal" "${SANDBOX_HOME}/config/opencode-minimal.Dockerfile" "" "" "${_dcp_sha}" "${_pwf_sha}"
     ;;
 esac
 

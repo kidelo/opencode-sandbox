@@ -261,6 +261,22 @@ detach_wait_session() {
 # that empties the value, fall back to a known-good one.
 PANE_TERM="$(printf '%s' "${TERM:-xterm-256color}" | tr -cd 'A-Za-z0-9_.-')"
 [[ -n "${PANE_TERM}" ]] || PANE_TERM="xterm-256color"
+# The tmux CLIENT (docker exec -t … tmux attach) renders with the
+# container's terminfo database, which only carries the Debian ncurses
+# set: xterm{,-256color,-color}, tmux{,-256color}, screen{,-256color},
+# linux, vt100, rxvt{,-unicode,-unicode-256color}. A host TERM outside
+# that set (alacritty, ghostty, xterm-kitty, kitty, wezterm, foot,
+# contour, konsole, gnome, st, …) has no terminfo in the container and
+# the client renders nothing at all (~140 bytes, no TUI) — verified
+# 26.12.2026. Normalise such values to xterm-256color: the host still
+# gets truecolour (terminal-features …:RGB below, gated by
+# term_is_truecolor), just rendered through a terminfo the client can
+# actually load. The pane's own TERM is tmux's default-terminal
+# regardless, so this only affects the client + feature pattern.
+case "${PANE_TERM}" in
+  xterm|xterm-256color|xterm-color|tmux|tmux-256color|screen|screen-256color|linux|vt100|rxvt|rxvt-unicode|rxvt-unicode-256color) ;;
+  *) PANE_TERM="xterm-256color" ;;
+esac
 PANE_COLORTERM="$(printf '%s' "${COLORTERM:-truecolor}" | tr -cd 'A-Za-z0-9_.-')"
 [[ -n "${PANE_COLORTERM}" ]] || PANE_COLORTERM="truecolor"
 # LANG: the host's own UTF-8 locale (e.g. de_DE.UTF-8) — `ocs rebuild`
@@ -284,16 +300,23 @@ TMUX_PANE_ENV="-e TERM=${PANE_TERM} -e COLORTERM=${PANE_COLORTERM} -e LANG=${PAN
 # fix has two halves, both below: hand the client its real TERM, and tell the
 # server that this terminal does RGB (terminal-features '<TERM>:RGB').
 #
-# Gate: only teach the server about terminals that are genuinely RGB-capable.
-# A bare 'xterm' (16-colour) has no Tc capability, so forcing RGB there would
-# garble the display; xterm-256color and friends (256-colour, Tc-capable) can
-# do RGB passthrough, so they get it.
+# Gate: teach the server about terminals that are RGB-capable. COLORTERM
+# (truecolor/24bit) is the primary signal; the TERM patterns below cover
+# emulators that report no COLORTERM (see the xterm* note in the
+# function). Anything else (bare 'linux', 'vt100', …) stays on the
+# non-truecolour attach path.
 term_is_truecolor() {
   case "${COLORTERM:-}" in
     truecolor|truecolour|TrueColor|TrueColour|TRUECOLOR|TRUECOLOUR|24bit|24-bit) return 0 ;;
   esac
+  # xterm*/tmux*/screen* (incl. bare 'xterm'): modern xterm-compatible
+  # emulators (MobaXterm — its default TERM=xterm and it sets no
+  # COLORTERM — Windows Terminal, PuTTY, VS Code) all handle 38;2
+  # sequences, quantising gracefully on a true 16-colour xterm instead
+  # of garbling. Without this, a MobaXterm session fell into the
+  # non-truecolour branch and rendered no truecolour at all.
   case "${PANE_TERM:-}" in
-    *256color|*kitty*|xterm-direct|ghostty|*ghostty*|alacritty|wezterm|foot*|rxvt-unicode*|st|contour*|konsole|gnome*) return 0 ;;
+    xterm*|tmux*|screen*|*256color|*kitty*|ghostty|*ghostty*|alacritty|wezterm|foot*|rxvt-unicode*|st|contour*|konsole|gnome*) return 0 ;;
   esac
   return 1
 }
@@ -308,7 +331,7 @@ term_is_truecolor() {
 # clean server state) BOTH halves are required — each alone yields 0 truecolour:
 #   (1) hand the client its real TERM/COLORTERM (the -e flags below); AND
 #   (2) tell the server this terminal does RGB (terminal-features '<TERM>:RGB').
-# Gated by term_is_truecolor so a bare 16-colour 'xterm' is never garbled.
+# Gated by term_is_truecolor (COLORTERM or an RGB-capable TERM pattern).
 attach_tui() {
   if term_is_truecolor; then
     # Half (2): teach the (possibly long-running) server about this terminal —

@@ -107,7 +107,7 @@ Starts the web container (fresh each time, removed on stop; session state persis
 One-shot container with the project's **interactive terminal** (the opencode TUI, the pi session, the Codex TUI, or the Claude Code TUI — engine auto-selected, no web server). Leave with `Ctrl+D`.
 
 - **Resume an aborted session:** `-c` / `--continue` (last session) or `-s` / `--session <id>` (one specific session). Not available on pi/codex/claude projects (those engines have no resume flag).
-- **Detached mode:** `--detach` runs the TUI inside tmux in a long-lived container — leave with `Ctrl-B D` and the agent keeps working. Manage it with `--attach` / `--stop` / `--status`.
+- **Detached mode:** `--detach` runs the TUI inside tmux in a long-lived container — leave with `Ctrl-B D` and the agent keeps working. Manage it with `--attach` / `--stop` / `--status`. Truecolour is passed through via `terminal-features …:RGB` + the host `TERM`/`COLORTERM`; a host `TERM` with no terminfo in the container (alacritty, ghostty, kitty, wezterm, …) is normalised to `xterm-256color`, so colours keep working from MobaXterm (`TERM=xterm`, no `COLORTERM`) as well.
 - **Model pinning:** the model comes from the read-only `config/opencode.jsonc` (OpenCode 2's full TUI has no `--model` flag).
 - `tmux` ships in the base image, so every profile supports detached mode.
 
@@ -160,15 +160,16 @@ A project picks its engine via the `dockerfile:` config key:
 - **pi projects** keep their persistent state in the workspace's `pi-agent/` dir (seeded on first run, then yours to edit); opencode projects use the standard state mount. The pi bases bake in pi-lens (LSP), context-mode, pi-better-edit, ponytail, rpiv-todo, rpiv-ask-user-question and pi-goal-x; extra extensions go into `pi-plugins:` (baked at build time).
 - Every engine inherits the same hardening: same firewall, limits, read-only rootfs, and `ocs test` suite.
 
-### Plugins baked into `ocs-opencode-full` (full profile only)
+### Community plugins baked into the opencode bases
 
-All three are community plugins wired via the `plugins:` list in `config/opencode.jsonc` / `config/opencode.litellm.jsonc`, fetched by `ocs rebuild` when missing, and SHA-verified at fetch and build time. They need a Node runtime on PATH — only `full` bakes Node — so on `minimal` the `plugins:` entries are ignored and opencode starts cleanly (verified).
+All four are community plugins wired via the `plugins:` list in `config/opencode.jsonc` / `config/opencode.litellm.jsonc`, fetched by `ocs rebuild` when missing, and SHA-verified at fetch and build time. The LSP and LiteLLM plugins are `full`-profile only — on `minimal` those `plugins:` entries are ignored and opencode starts cleanly (verified). The DCP and planning-with-files plugins are baked into **both** opencode bases (each with a Node runtime and installed runtime deps, verified by a build-time import smoke).
 
 | Plugin | What it does | Templates |
 |---|---|---|
 | **LSP** — `opencode-v2-lsp-support` | V1-style `lsp` tool (`documentSymbol`, hover, references, …) + post-edit diagnostics via the npm `pyright` reference server | both |
 | **LiteLLM** — `opencode-plugin-litellm` | Dynamic model discovery from the proxy's `/v1/models` (on top of the static catalog) | litellm only |
 | **DCP** — `@tarquinen/opencode-dcp` | Context pruning: model-driven `compress` tool + automatic `deduplication` (most-recent output only) and `purgeErrors` (prunes errored-call inputs). Placeholders replace pruned content; session history is never modified. Own config: `$OPENCODE_CONFIG_DIR/dcp.jsonc` (defaults maxContextLimit 100000 / minContextLimit 50000) | both |
+| **planning-with-files** — `opencode-planning-with-files` | File-based planning (`task_plan.md` / `findings.md` / `progress.md`): per-turn plan injection, write reminders, compaction flush, session-idle gate, and the `pwf_init` / `pwf_status` / `pwf_check` tools. Pairs with the seeded `planning-with-files` skill and the `/pwf` + `/pwf-status` commands | both |
 
 ### The `full` toolchain (engine-neutral, every `*-full` chain)
 
@@ -268,7 +269,7 @@ Five optional top-level keys add defense-in-depth (or deliberate escape hatches)
 
 ### Custom agents & skills (OpenCode 2)
 
-Project-scoped files in the workspace — `<workspace>/.opencode/agents/<name>.md` and `<workspace>/.opencode/skills/<id>/SKILL.md` — persist per project without any image change. Every door run seeds the bundled default set (5 subagents, 11 skills, 5 commands) from the repo templates, per-file and only when missing — user edits are preserved and deleted defaults come back; after that the dir is yours. Details: HOWTO §8.
+Project-scoped files in the workspace — `<workspace>/.opencode/agents/<name>.md` and `<workspace>/.opencode/skills/<id>/SKILL.md` — persist per project without any image change. Every door run seeds the bundled default set (5 subagents, 12 skills, 7 commands) from the repo templates, per-file and only when missing — user edits are preserved and deleted defaults come back; after that the dir is yours. Details: HOWTO §8.
 
 ## Network isolation
 
