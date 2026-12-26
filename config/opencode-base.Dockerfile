@@ -43,14 +43,12 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 #   libreoffice*, pandoc, imagemagick, exiftool, …  — heavy native document tools
 #   gdal-bin, libgdal-dev, proj-bin, libproj-dev, … — geospatial + HPC stack
 #   tshark, wireshark-common — clashes with the firewall
-#   tensorflow, jax, cuda-* — GPU / DL stack
-#   torch is installed CPU-ONLY (from the official CPU wheel index — see the
-#   TORCH CPU PRE-INSTALL layer below; docling needs it, and the PyPI Linux
-#   torch wheel would drag the full CUDA stack). transformers rides in as a
-#   docling-ibm-models dependency (CUDA-free).
+#   tensorflow, jax, cuda-*, torch/torchvision — GPU / DL stack. torch and
+#   docling were removed 26.12.2026 (docling's PDF/office layout work is
+#   covered by Tika / pdfplumber / PyMuPDF; RapidOCR is image OCR only).
 #   opencv* — no separate opencv pin: opencv-python-headless rides in via
-#   docling-ibm-models / rapidocr (rapidocr-onnxruntime reuses it — do NOT
-#   install the non-headless opencv-python)
+#   rapidocr==3.10.1 (OpenVINO engine — do NOT install the non-headless
+#   opencv-python, and never onnxruntime: the OpenVINO route is CPU-only)
 
 # ============================================================================
 # OS PACKAGES — the full dev toolchain (precompiled, shared, uid-agnostic)
@@ -158,320 +156,82 @@ RUN if [ -x /usr/bin/fdfind ]; then \
     fi
 
 # ============================================================================
-# TORCH CPU PRE-INSTALL — docling requirement, CUDA-free by construction
-# ============================================================================
-# docling (via docling-ibm-models) requires torch>=2.2.2,<3.0 + torchvision.
-# The PyPI Linux torch wheel drags the FULL CUDA stack (cuda-toolkit,
-# nvidia-cudnn-cu13 ~500 MB, nvidia-nccl-cu13 ~200 MB, …) — hundreds of MB of
-# dead weight in a CPU sandbox. Pre-installing the +cpu wheels from the
-# official PyTorch CPU wheel index BEFORE the main pip layer makes docling's
-# dependency resolution see torch already satisfied (2.15.0+cpu satisfies
-# <3.0,>=2.2.2), so pip never pulls the CUDA wheels. The CUDA guard layer
-# after the main install fails the build if any nvidia-*/cuda-* package ever
-# lands anyway. Version-free by the repo's pinning policy (tracks latest).
-RUN python -m pip install --no-cache-dir --upgrade pip \
-    && python -m pip install --no-cache-dir torch torchvision \
-        --index-url https://download.pytorch.org/whl/cpu \
-    && python -c "import torch; assert '+cpu' in torch.__version__, torch.__version__; print('torch CPU ok:', torch.__version__)"
-
-# ============================================================================
 # PYTHON PACKAGES — data + office + PDF + HTML + OCR + ML (precompiled)
-# Intentionally NO: tf/jax GPU stack; xgboost; pyxlsb
-# (torch IS here — CPU-only, pre-installed in the layer above)
+# Intentionally NO: tf/jax GPU stack; xgboost; pyxlsb; torch/docling
+# (torch + docling removed 26.12.2026 — see the header comment above; the
+# former torch CPU pre-install layer and CUDA guard are gone with them).
 #
-# Version pinning (review 2026-11-04): evaluated and deferred. A pinned set
-# must be captured with `pip freeze` from a WORKING full-stack build (Python
-# 3.13, PyPI reachable) — environments without the installed stack (and the
-# repo's own sandbox blocks PyPI egress) cannot produce a verified pin list,
-# and pins copied from elsewhere would risk every `full` rebuild. Until a
-# verified freeze is captured and committed, the build tracks the latest
-# compatible release (the one documented exception: yearfrac, pinned below).
+# Version pinning: pinned freeze config/requirements-full.txt (2026-12-26,
+# plan §7) — the verified refresh-build result. yearfrac/xlcalculator and
+# markitdown were removed during the refresh: yearfrac's setup.py forces
+# numpy<2 and xlcalculator pulls the broken yearfrac==0.4.4 (invalid
+# `numpy>=1.14.*`); markitdown pulls magika, which hard-depends on
+# onnxruntime. formulas (wheel, numpy-2 compatible) covers spreadsheet
+# calculation. Do not patch versions by hand — regenerate the freeze.
 # ============================================================================
+# Pinned freeze (26.12.2026, plan §7): install config/requirements-full.txt.
+# The PyMuPDF trio (canonical freeze names: pymupdf, pymupdf_layout,
+# pymupdf4llm) is held out of this layer and installed --no-deps below,
+# so PyMuPDF >= 2.0.0's onnxruntime hard dependency never resolves. All other
+# entries install with deps; the freeze is the single source of truth.
+COPY requirements-full.txt /opt/ocs/requirements-full.txt
 RUN python -m pip install --no-cache-dir --upgrade pip setuptools wheel \
-    && python -m pip install --no-cache-dir \
-        lifelines \
-        \
-        # DATABASES
-        mysqlclient \
-        PyMySQL \
-        SQLAlchemy \
-        alembic \
-        psycopg[binary] \
-        pymssql \
-        redis \
-        \
-        # DATA / TABLES
-        pandas \
-        scipy \
-        polars \
-        pyarrow \
-        pandera \
-        openpyxl \
-        xlsxwriter \
-        xlrd \
-        python-calamine \
-        xlsx2csv \
-        yearfrac==0.4.8 \
-        formulas \
-        xlcalculator \
-        pyexcel-io \
-        pyexcel-xlsx \
-        python-dateutil \
-        pytz \
-        tzdata \
-        \
-        # VALIDATION / SERIALIZATION / CONFIG
-        pydantic \
-        pydantic-settings \
-        PyYAML \
-        toml \
-        tomli \
-        orjson \
-        jsonschema \
-        jsonpath-ng \
-        jsonlines \
-        jmespath \
-        python-dotenv \
-        \
-        # HTTP / REST / API
-        requests \
-        httpx \
-        urllib3 \
-        aiohttp \
-        websockets \
-        \
-        # MCP — Model Context Protocol + auth (v0.35: mcp SDK, FastMCP
-        # servers/clients, OAuth 2.0/OIDC via Authlib, JWT via PyJWT)
-        mcp \
-        fastmcp \
-        authlib \
-        pyjwt \
-        \
-        # Professional dev toolchain (v0.37: tests/coverage/lint/format/
-        # types/property-testing + async/parallel/benchmark + code inspection
-        # + docs + profiling + workflow — the 2026 standard Python stack)
-        pytest \
-        pytest-cov \
-        pytest-asyncio \
-        pytest-xdist \
-        pytest-timeout \
-        pytest-randomly \
-        pytest-mock \
-        pytest-benchmark \
-        ruff \
-        mypy \
-        hypothesis \
-        debugpy \
-        freezegun \
-        \
-        # CODE INSPECTION
-        vulture \
-        deptry \
-        radon \
-        xenon \
-        bandit \
-        pip-audit \
-        interrogate \
-        \
-        # DOCUMENTATION
-        mkdocs \
-        mkdocs-material \
-        "mkdocstrings[python]" \
-        griffe \
-        \
-        # PROFILING / PERFORMANCE
-        pyinstrument \
-        scalene \
-        memray \
-        \
-        # DEVELOPMENT WORKFLOW
-        pre-commit \
-        nox \
-        pip-tools \
-        ipython \
-        \
-        # SQL ANALYSIS
-        sqlfluff \
-        sqlglot \
-        \
-        # HTML / XML / SCRAPING
-        beautifulsoup4 \
-        lxml \
-        html5lib \
-        selectolax \
-        feedparser \
-        \
-        # PDF
-        pypdf \
-        pypdfium2 \
-        pdf2image \
-        PyMuPDF \
-        pdfplumber \
-        pdfminer.six \
-        pikepdf \
-        pdfrw \
-        borb \
-        reportlab \
-        weasyprint \
-        fpdf2 \
-        camelot-py \
-        \
-        # DOCUMENT AI / OCR — CPU (RapidOCR backend = onnxruntime CPU only;
-        # torch+torchvision are ALREADY satisfied by the CPU pre-install
-        # above, so no CUDA wheels resolve)
-        "docling[rapidocr]" \
-        \
-        # OCR
-        pytesseract \
-        \
-        # OFFICE — python only (no libreoffice/pandoc)
-        odfpy \
-        python-docx \
-        docx2txt \
-        mammoth \
-        docxcompose \
-        docxtpl \
-        python-docx-replace \
-        docx2python \
-        docx-mailmerge \
-        python-pptx \
-        pptx-tools \
-        markdown \
-        \
-        # IMAGES / SVG / DOCUMENT SUPPORT
-        Pillow \
-        qrcode \
-        cairosvg \
-        svglib \
-        \
-        # ARCHIVES / FILES
-        rarfile \
-        py7zr \
-        filetype \
-        python-magic \
-        \
-        # TEXT / PARSING / SEARCH
-        chardet \
-        charset-normalizer \
-        rapidfuzz \
-        python-slugify \
-        ftfy \
-        \
-        # CALENDAR / TIME
-        icalendar \
-        humanize \
-        \
-        # CLI / TERMINAL
-        rich \
-        tqdm \
-        click \
-        typer \
-        tabulate \
-        great-tables \
-        \
-        # RETRIES / FILE WATCHING / SYSTEM
-        tenacity \
-        watchdog \
-        psutil \
-        \
-        # SECURITY / CRYPTO / OFFICE-FILE PARSERS
-        cryptography \
-        bcrypt \
-        passlib \
-        msoffcrypto-tool \
-        olefile \
-        mail-parser \
-        extract-msg \
-        \
-        # MARKDOWN / HTML CONVERSIONS
-        markdown-it-py \
-        mistune \
-        markdownify \
-        html2text \
-        mdformat \
-        python-frontmatter \
-        markitdown \
-        \
-        # SCIENCE — cluster A: arrays / big-data
-        xarray \
-        dask \
-        zarr \
-        sparse \
-        numexpr \
-        \
-        # SCIENCE — cluster B: plotting
-        matplotlib \
-        seaborn \
-        plotly \
-        bokeh \
-        \
-        # SCIENCE — cluster C: classical ML (xgboost dropped)
-        scikit-learn \
-        statsmodels \
-        lightgbm \
-        \
-        # PYTHON LSP reference server — engine-neutral: pi-lens auto-detects
-        # pyright-langserver in BOTH full chains (ocs-pi-full via
-        # config/pi.Dockerfile), and the opencode community LSP plugin (baked
-        # by config/opencode-full.Dockerfile, NOT here) drives the same
-        # server. See AGENTS.md: "OpenCode LSP/Plugin — pyright + community plugin".
-        pyright
+    && grep -viE '^(pymupdf|pymupdf_layout|pymupdf4llm)==' /opt/ocs/requirements-full.txt > /tmp/requirements-main.txt \
+    && python -m pip install --no-cache-dir -r /tmp/requirements-main.txt
 
 # ============================================================================
-# DOCLING MODEL BAKE — offline conversion in the sandbox
+# PyMuPDF — --no-deps, OpenVINO-only invariant (plan §6.4)
 # ============================================================================
-# Docling downloads its pipeline models on FIRST USE from Hugging Face
-# (layout/tableformer/classifiers/code-formula) and modelscope.cn (RapidOCR) —
-# both unreachable from the sandbox (default-deny egress + agent-dns: deny).
-# Prefetch the DEFAULT model set into the image at build time and point
-# DOCLING_ARTIFACTS_PATH at it (docling's documented offline mechanism — the
-# env var is read on every converter start, no per-project setup needed).
-# ~1.2 GB: layout-heron, tableformer, form-field + picture classifiers,
-# code-formula, rapidocr det/cls/rec (ch, all ~52 v6 languages are covered by
-# the single multilingual PP-OCRv6 checkpoints). Chart-extraction VLM models
-# are NOT baked (on-demand, GB-sized) — chart extraction is the only default
-# feature that still needs network on first use.
-RUN docling-tools models download --output-dir /opt/ocs/docling-models \
+# PyMuPDF >= 2.0.0 hard-depends on onnxruntime, which must NOT enter this
+# image (RapidOCR runs on the OpenVINO engine; see the backend layer
+# below). Install PyMuPDF + its pure-Python layout companions with
+# --no-deps (extracted from config/requirements-full.txt); the remaining
+# declared deps are already in the freeze (networkx, psutil, tabulate, PyYAML). No onnxruntime, ever — if a
+# future PyMuPDF smoke needs it, fall back to PyMuPDF==1.26.5 (no deps)
+# instead of installing it.
+RUN grep -iE '^(pymupdf|pymupdf_layout|pymupdf4llm)==' /opt/ocs/requirements-full.txt > /tmp/requirements-pymupdf.txt \
+    && python -m pip install --no-cache-dir --no-deps -r /tmp/requirements-pymupdf.txt \
     && python - <<'EOF'
-import re, subprocess, sys
-out = subprocess.run([sys.executable, "-m", "pip", "list", "--format=freeze"],
-                     capture_output=True, text=True, check=True).stdout
-bad = [ln for ln in out.splitlines()
-       if re.match(r"^(nvidia-\w+-cu\d|cuda-|triton)", ln, re.I)]
-if bad:
-    sys.exit("CUDA runtime packages leaked into the CPU image: " + ", ".join(bad))
-import torch
-assert "+cpu" in torch.__version__, torch.__version__
-print("CUDA guard ok: no nvidia-*-cu*/cuda-*/triton packages; torch", torch.__version__)
+import importlib.util, sys
+import fitz
+doc = fitz.open()
+page = doc.new_page()
+page.insert_text((72, 72), "ocs pymupdf smoke")
+doc.save("/tmp/pymupdf-smoke.pdf")
+doc.close()
+assert "ocs pymupdf smoke" in fitz.open("/tmp/pymupdf-smoke.pdf").load_page(0).get_text()
+assert importlib.util.find_spec("onnxruntime") is None, "onnxruntime must not be installed"
+print("PyMuPDF smoke ok:", fitz.__doc__.splitlines()[0])
 EOF
-
-ENV DOCLING_ARTIFACTS_PATH=/opt/ocs/docling-models
 
 # ============================================================================
 # OFFLINE DOCUMENT BACKENDS — Apache Tika (headless JRE + server jar) +
-# rapidocr-onnxruntime (v1 import compat) (precompiled)
+# RapidOCR on the OpenVINO engine (precompiled)
 # ============================================================================
 # User document pipelines import these directly and the sandbox is offline at
-# runtime, so every backend is baked here (this layer sits AFTER the big pip /
-# docling layers so a rebuild reuses all of them from the Docker cache):
+# runtime, so every backend is baked here (this layer sits AFTER the big pip
+# layer so a rebuild reuses it from the Docker cache):
 #   - Apache Tika: `from tika import parser` needs a Java runtime + the
 #     tika-server-standard jar locally. tika-python's documented offline mode
 #     is TIKA_SERVER_JAR (an absolute path is never downloaded) plus the
 #     pinned TIKA_SERVER_JAR_SHA512 digest (verified without network).
 #     default-jre-headless: headless JRE only — no X11/desktop/GPU stack.
-#   - rapidocr_onnxruntime: provides the v1 `from rapidocr_onnxruntime import
-#     RapidOCR` module (models ship inside the wheel — no download at first
-#     use). Docling already pulls `rapidocr` + all Python deps (onnxruntime
-#     CPU, opencv-python-headless, shapely, pyclipper, Pillow, PyYAML, tqdm),
-#     so install ONLY the v1 package with --no-deps (avoids the non-headless
-#     opencv-python it declares) and --ignore-requires-python (the wheel is
-#     py3-none-any and works on 3.13 despite its `<3.13` metadata; verified
-#     import + offline OCR).
+#   - RapidOCR (image OCR only — PDF/office layout extraction was docling,
+#     removed 26.12.2026): `from rapidocr import RapidOCR` (models ship
+#     inside the wheel — no download at first use). Pinned in
+#     config/requirements-full.txt (installed with deps there:
+#     opencv-python-headless, shapely, pyclipper, Pillow, PyYAML, tqdm,
+#     omegaconf). The engine is selected per stage via
+#     `params={"Det.engine_type": EngineType.OPENVINO, ...}` (params values
+#     for engine_type must be EngineType enums — ParseParams.update_batch);
+#     OpenVINOInferSession hardcodes device_name="CPU". onnxruntime is NOT
+#     installed (the former default engine) — the smoke below asserts its
+#     absence, and the OpenVINO OCR smoke is the proof the engine is wired.
 #   - Already in the apt / pip layers above: tesseract-ocr (+ eng/deu/osd) +
-#     pytesseract, PyMuPDF (fitz), pypdf, cv2 (opencv-python-headless), ftfy,
-#     numpy, python-dotenv, extract-msg, rich.
+#     pytesseract, PyMuPDF (fitz, --no-deps layer above), pypdf, cv2
+#     (opencv-python-headless), ftfy, numpy, python-dotenv, extract-msg, rich.
 #   - GPU guard: re-assert the CPU-only invariant (no CUDA/triton/
-#     onnxruntime-gpu packages may land after the docling guard).
+#     onnxruntime-gpu packages may land after the main pip layer).
 # USER_ID/GROUP_ID: the dev user's ids baked into ocs-base (passed by `ocs
 # rebuild` as build args). Used to chown the Tika jar to dev — tika-python
 # 3.4+ refuses a jar owned by another uid.
@@ -502,22 +262,35 @@ ENV TIKA_VERSION=${TIKA_SERVER_VERSION} \
     TIKA_SERVER_JAR=/opt/ocs/tika/tika-server-standard.jar \
     TIKA_SERVER_JAR_SHA512=${TIKA_SERVER_SHA512}
 
-RUN python -m pip install --no-cache-dir "tika==3.4.0" \
-    && python -m pip install --no-cache-dir --no-deps --ignore-requires-python \
-         "rapidocr-onnxruntime==1.4.4" \
-    && java -version \
+# tika / rapidocr / openvino install from config/requirements-full.txt
+# (main freeze layer above); this layer only smokes them.
+RUN java -version \
     && python - <<'EOF'
-import re, subprocess, sys
-from rapidocr_onnxruntime import RapidOCR
-from tika import parser
+import importlib.util, re, subprocess, sys
 import cv2, fitz, ftfy, numpy, dotenv, extract_msg, pypdf, rich
+from PIL import Image, ImageDraw
+from rapidocr import EngineType, RapidOCR
+from tika import parser
+
+# OpenVINO engine smoke: OCR a generated test image, require non-empty text.
+img = Image.new("RGB", (640, 160), "white")
+ImageDraw.Draw(img).text((40, 60), "HELLO 123", fill="black")
+img.save("/tmp/rapidocr-smoke.png")
+result = RapidOCR(params={
+    "Det.engine_type": EngineType.OPENVINO,
+    "Cls.engine_type": EngineType.OPENVINO,
+    "Rec.engine_type": EngineType.OPENVINO,
+})("/tmp/rapidocr-smoke.png")
+assert result.txts, "RapidOCR (OpenVINO) returned no text for the smoke image"
+print("RapidOCR OpenVINO smoke ok:", result.txts)
+assert importlib.util.find_spec("onnxruntime") is None, "onnxruntime must not be installed"
 out = subprocess.run([sys.executable, "-m", "pip", "list", "--format=freeze"],
                      capture_output=True, text=True, check=True).stdout
 bad = [ln for ln in out.splitlines()
-       if re.match(r"^(nvidia-\w+-cu\d|cuda-|triton|onnxruntime-gpu)", ln, re.I)]
+       if re.match(r"^(nvidia-\w+-cu\d|cuda-|triton|onnxruntime)", ln, re.I)]
 if bad:
-    sys.exit("GPU runtime packages leaked into the offline doc stack: " + ", ".join(bad))
-print("offline document backends import ok (CPU-only)")
+    sys.exit("GPU/onnxruntime packages leaked into the offline doc stack: " + ", ".join(bad))
+print("offline document backends import ok (CPU-only, OpenVINO OCR)")
 EOF
 
 # ============================================================================
@@ -529,36 +302,40 @@ EOF
 # embedding model weights — the sandbox stays offline at runtime; the proxy
 # itself is reached through the intranet-endpoints firewall allowlist like
 # any other model endpoint):
-#   - litellm==1.114.2: `from litellm import completion, embedding` with
-#     model="litellm_proxy/<model_name>" — the proxy endpoint + key come
-#     from LITELLM_PROXY_API_BASE / LITELLM_PROXY_API_KEY (the entrypoint
-#     derives the base from providers.litellm.settings.baseURL in the
-#     project's config/opencode.jsonc at door time; `ocs init -c litellm`
-#     injects the LITELLM_PROXY_API_KEY passthrough — see bin/ocs-init).
+#   - litellm==1.115.1 (with deps): `from litellm import completion,
+#     embedding` with model="litellm_proxy/<model_name>" — the proxy
+#     endpoint + key come from LITELLM_PROXY_API_BASE /
+#     LITELLM_PROXY_API_KEY (the entrypoint derives the base from
+#     providers.litellm.settings.baseURL in the project's
+#     config/opencode.jsonc at door time; `ocs init -c litellm` injects
+#     the LITELLM_PROXY_API_KEY passthrough — see bin/ocs-init).
 #     LITELLM_LOCAL_MODEL_COST_MAP + LITELLM_OFFLINE_MODE (below) pin the
 #     SDK to its bundled cost map / local catalogs so an import or a
 #     call never tries to fetch remote metadata (verified against a local
 #     mock proxy: completion + embedding + trace headers, env and explicit
 #     api_base/api_key routes both work).
-#   - qdrant-client==1.20.1 + portalocker==4.5.0 (the local-mode file lock):
-#     `QdrantClient(":memory:")` / a local path directory — single-process,
-#     brute-force search; a Qdrant SERVER (Rust binary) is deliberately NOT
-#     baked. Installed --no-deps: the wheel's numpy>=2.1 pin must NOT
-#     upgrade the baked numpy 1.26.4 (yearfrac==0.4.8 requires numpy<2) —
-#     the guard asserts numpy stays on 1.x.
-#   - GPU guard re-asserted (same invariant as the docling / document
-#     layers above): no nvidia-*/cuda-*/triton/onnxruntime-gpu packages.
+#   - qdrant-client==1.21.0 + portalocker==4.5.0 (the local-mode file lock),
+#     installed WITH deps: `QdrantClient(":memory:")` / a local path
+#     directory — single-process, brute-force search; a Qdrant SERVER
+#     (Rust binary) is deliberately NOT baked. The numpy-2 move (26.12.2026)
+#     removes the former --no-deps guard: qdrant-client 1.21.0 requires
+#     numpy>=2.1.0 on Python 3.13, satisfied by the numpy 2.x in
+#     config/requirements-full.txt.
+#   - GPU guard re-asserted (same invariant as the document layers above):
+#     no nvidia-*/cuda-*/triton/onnxruntime packages.
 ENV LITELLM_LOCAL_MODEL_COST_MAP=True \
     LITELLM_OFFLINE_MODE=True
 
-RUN python -m pip install --no-cache-dir "litellm==1.114.2" \
-    && python -m pip install --no-cache-dir --no-deps \
-         "qdrant-client==1.20.1" "portalocker==4.5.0" \
-    && python - <<'EOF'
-import importlib.metadata as m, re, subprocess, sys
+# litellm / qdrant-client / portalocker install from
+# config/requirements-full.txt (main freeze layer above); this layer only
+# smokes them.
+RUN python - <<'EOF'
+import importlib.metadata as m, importlib.util, re, subprocess, sys
 import numpy
-assert numpy.__version__.split(".")[0] == "1", (
-    "numpy upgraded to %s — yearfrac==0.4.8 requires numpy<2" % numpy.__version__)
+assert numpy.__version__.split(".")[0] == "2", (
+    "numpy must be 2.x (qdrant-client 1.21.0 requires numpy>=2.1.0), got %s"
+    % numpy.__version__)
+assert importlib.util.find_spec("onnxruntime") is None, "onnxruntime must not be installed"
 import litellm
 from litellm import completion, embedding
 from qdrant_client import QdrantClient, models
@@ -573,9 +350,9 @@ c.close()
 out = subprocess.run([sys.executable, "-m", "pip", "list", "--format=freeze"],
                      capture_output=True, text=True, check=True).stdout
 bad = [ln for ln in out.splitlines()
-       if re.match(r"^(nvidia-\w+-cu\d|cuda-|triton|onnxruntime-gpu)", ln, re.I)]
+       if re.match(r"^(nvidia-\w+-cu\d|cuda-|triton|onnxruntime)", ln, re.I)]
 if bad:
-    sys.exit("GPU runtime packages leaked into the LiteLLM/Qdrant layer: " + ", ".join(bad))
+    sys.exit("GPU/onnxruntime packages leaked into the LiteLLM/Qdrant layer: " + ", ".join(bad))
 print("litellm %s + qdrant-client %s import ok (numpy %s, CPU-only)"
       % (m.version("litellm"), m.version("qdrant-client"), numpy.__version__))
 EOF

@@ -132,8 +132,7 @@ are not LiteLLM-compatible and keep talking to the ollama endpoint).
   entrypoint) + the host name (`OCS_TRACE_HOST`, forwarded via
   `env-passthrough`). Provider headers ride on EVERY request (main agent,
   subagents, title agent, compaction) — no per-call plumbing needed.
-- In the variant BOTH providers load (`enabled_providers:
-  ["ollama", "litellm"]`) and the default model pin is
+- In the variant BOTH providers load (`policies`: deny `*`, then allow `ollama` and `litellm`) and the default model pin is
   `litellm/<catalog id>` (the ollama block stays as fallback); a LiteLLM
   model is selected as `litellm/<catalog id>` (`ocs run` passes a
   `litellm/`-prefixed pin through untouched — `bin/ocs-run` only prepends

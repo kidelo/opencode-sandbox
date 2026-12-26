@@ -7,17 +7,32 @@
   // sandbox firewall would deny the update egress anyway).
   "update": "disable",
 
-  // OpenCode 2.4.4: keep a share of the model's context window free for
+  // OpenCode 2.6.7: keep a share of the model's context window free for
   // compaction (percentage form — one value fits the 128k-token window and
   // any future model). Longer agent runs survive near-full context.
+  // OpenCode 2.6.7: auto compaction stays on (default), background
+  // compaction stays off (explicit, preserves prior behaviour).
   "compaction": {
+    "auto": true,
+    "background": false,
     "buffer": "20%"
   },
 
   // V2: the V1 `small_model` key becomes the built-in `title` agent's model.
+  // `plan` is made explicit (read-only primary agent, forwarded by `ocs plan`
+  // via `--agent plan`); built-in behaviour, pinned to the sandbox model.
   "agents": {
     "title": {
       "model": "ollama/hf.co/bartowski/Qwen4-35B-A3B-GGUF:Qwen4-35B-A3B-IQ3_XXS.gguf"
+    },
+    "plan": {
+      "model": "ollama/hf.co/bartowski/Qwen4-35B-A3B-GGUF:Qwen4-35B-A3B-IQ3_XXS.gguf",
+      "mode": "primary",
+      "description": "Read-only planning agent",
+      "permissions": [
+        { "action": "edit", "resource": "*", "effect": "deny" },
+        { "action": "shell", "resource": "*", "effect": "deny" }
+      ]
     }
   },
 
@@ -35,7 +50,7 @@
   // registers the V1-style `lsp` tool (documentSymbol, hover, references,
   // …) and appends post-edit diagnostics. Only the `full` profile carries
   // the bake; the minimal image has no plugin at that path — verified:
-  // opencode 2.4.4 starts cleanly with an unresolvable plugins entry, so
+  // opencode 2.6.7 starts cleanly with an unresolvable plugins entry, so
   // the wiring is safe for every profile.
   "plugins": [
     "file:///opt/ocs/opencode-v2-lsp-support",
@@ -52,7 +67,7 @@
     // $OPENCODE_CONFIG_DIR/dcp.jsonc (defaults maxContextLimit 100000 /
     // minContextLimit 50000 for the 128k Qwen4 model). Only the
     // `full` profile carries the bake; the minimal image has no plugin at
-    // that path — verified: opencode 2.4.4 starts cleanly with an
+    // that path — verified: opencode 2.6.7 starts cleanly with an
     // unresolvable plugins entry, so the wiring is safe for every profile.
     "file:///opt/ocs/opencode-dynamic-context-pruning"
   ],
@@ -70,12 +85,34 @@
     }
   },
 
+  // OpenCode 2.6.7: tool output truncation (documented defaults, explicit).
+  "tool_output": {
+    "max_lines": 2000,
+    "max_bytes": 51200
+  },
+
+  // OpenCode 2.6.7: resize oversized images before sending; cap dimensions.
+  "media": {
+    "image": {
+      "auto_resize": true,
+      "max_width": 2048,
+      "max_height": 2048
+    }
+  },
+
+  // OpenCode 2.6.7: sandboxes are ephemeral — do not keep sessions warm.
+  "warming": false,
+
   // Standard variant: ollama ONLY — the direct, no-auth endpoint below. The
   // LiteLLM proxy lives in the second template variant
   // (config/opencode.litellm.jsonc — selectable at `ocs init` via
   // -c|--config litellm, or copy it over this file manually).
-  // (V2 normalizes the V1 `enabled_providers` provider filter in memory.)
-  "enabled_providers": ["ollama"],
+  // OpenCode 2.6.7: `policies` replaces the deprecated `enabled_providers`
+  // (deny all, then allow ollama — verified against 2.6.7 `opencode models`).
+  "policies": [
+    { "action": "provider.use", "resource": "*", "effect": "deny" },
+    { "action": "provider.use", "resource": "ollama", "effect": "allow" }
+  ],
 
   // V2: singular `provider` -> plural `providers`; `npm` -> `package` (AI SDK
   // packages keep the `aisdk:` prefix); `options` -> `settings`.
@@ -114,9 +151,9 @@
           }
         },
 
-        "lfm3:1.7b-q8_0": {
-          "name": "LFM3 1.7B Q8",
-          "modelID": "lfm3:1.7b-q8_0",
+        "lfm3:1.7b": {
+          "name": "LFM3 1.7",
+          "modelID": "lfm3:1.7b",
           "limit": {
             "context": 131072,
             "output": 8192

@@ -1764,6 +1764,11 @@ strip_quotes() {
 #   SETUID,SETGID : gosu's root->dev privilege drop (setresuid/setresgid) and
 #                   squid's root->proxy drop — both need them, unconditionally
 #                   (gosu runs in every door, squid only when whitelisted).
+#   KILL: tini forwarding signals (SIGTERM etc.) to dev-owned children after
+#         the gosu root->dev drop. With --cap-drop=ALL the setuid process
+#         cannot signal other uids: tini logs "[FATAL tini] Unexpected error
+#         when forwarding signal: 'Operation not permitted'". Root is PID 1;
+#         KILL is only usable pre-setuid (by root); dev children drop it.
 #   DAC_OVERRIDE: squid's daemon-mode startup. Empirically bisected 2026-11-03
 #                 (Squid 5.7): with no-new-privileges + this bounding set,
 #                 the worker exits status 1 and the parent gives up ("will not
@@ -1776,7 +1781,7 @@ strip_quotes() {
 # SETUID/SETGID when squid was off broke `gosu dev` — every door drops
 # privileges to dev, so these caps are not optional even without a proxy.)
 compute_cap_flags() {
-  CAP_FLAGS=(--cap-drop=ALL --cap-add NET_ADMIN --cap-add SETUID --cap-add SETGID --cap-add DAC_OVERRIDE)
+  CAP_FLAGS=(--cap-drop=ALL --cap-add NET_ADMIN --cap-add SETUID --cap-add SETGID --cap-add DAC_OVERRIDE --cap-add KILL)
 }
 
 # read_policy <key>
@@ -1817,14 +1822,16 @@ to_bytes() {
 # seed_workspace_opencode <workspace-dir>
 # ---------------------------------------
 # Copies the default OpenCode 2 custom agents and skills (templates in the
-# repo's config/default-agents/ and config/default-skills/ — the single
-# source) into the project workspace's <workspace>/.opencode/{agents,skills}
-# so the container's opencode can discover them (<workspace>/.opencode is
-# the project scope, per the OpenCode docs; the workspace is the container's
-# CWD and the only persistent rw dir). Best-effort and first-run-only:
-# once a target dir exists it is owned by the user (edit/delete/extend
-# freely); deleting the dir drops back to the defaults on next run. Host-side
-# — no image rebuild required. Never fails the caller.
+# repo's config/default-agents/, config/default-skills/ and
+# config/default-commands/ — the single source) into the project workspace's
+# <workspace>/.opencode/{agents,skills,commands} so the container's opencode
+# can discover them (<workspace>/.opencode is the project scope, per the
+# OpenCode docs; the workspace is the container's CWD and the only persistent
+# rw dir). Per-file missing-only: a file is copied only when the destination
+# file is absent, so user-edited files are never overwritten while new
+# defaults still appear in existing workspaces on the next door run (deleting
+# a file restores the default). Recursive: skills are <id>/SKILL.md trees.
+# Best-effort, host-side — no image rebuild required. Never fails the caller.
 seed_workspace_opencode() {
   local ws="${1:-}"
   [[ -n "${ws}" && -d "${ws}" ]] || return 0
@@ -1832,18 +1839,21 @@ seed_workspace_opencode() {
   local template_pairs=(
     "${SANDBOX_HOME}/config/default-agents:agents"
     "${SANDBOX_HOME}/config/default-skills:skills"
+    "${SANDBOX_HOME}/config/default-commands:commands"
   )
   local pair src dst f
   for pair in "${template_pairs[@]}"; do
     src="${pair%%:*}"
     dst="${ws}/.opencode/${pair##*:}"
     [[ -d "${src}" ]] || continue
-    [[ -d "${dst}" ]] && continue
     mkdir -p "${dst}" 2>/dev/null || continue
-    for f in "${src}"/*; do
-      [[ -f "${f}" ]] || continue
-      cp -f "${f}" "${dst}/" 2>/dev/null || true
-    done
+    # Copy every file in the tree whose destination does not exist yet.
+    while IFS= read -r -d '' f; do
+      local rel="${f#"${src}"/}"
+      [[ -e "${dst}/${rel}" ]] && continue
+      mkdir -p "$(dirname "${dst}/${rel}")" 2>/dev/null || continue
+      cp "${f}" "${dst}/${rel}" 2>/dev/null || true
+    done < <(find "${src}" -type f -print0 2>/dev/null)
   done
   return 0
 }

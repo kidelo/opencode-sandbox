@@ -36,7 +36,7 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 # Pinned to a specific release; version-guarded like config/opencode-minimal.
 # Single source: OPENCODE_BUILD_VERSION in bin/ocs-rebuild-container, passed
 # as --build-arg (the Dockerfile default must match).
-ARG OPENCODE_BUILD_VERSION=2.4.4
+ARG OPENCODE_BUILD_VERSION=2.6.7
 RUN curl -fsSL https://opencode.ai/v2/install | bash -s -- --no-modify-path --version "${OPENCODE_BUILD_VERSION}" \
     && cp /root/.opencode/bin/opencode /usr/local/bin/opencode \
     && chown "${USER_ID}:${GROUP_ID}" /usr/local/bin/opencode \

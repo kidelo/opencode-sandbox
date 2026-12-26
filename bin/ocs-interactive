@@ -164,8 +164,8 @@ fi
 # set is --standalone/--server/--auto/--continue/--session/--prompt — NO
 # --model and NO --fork (those exist only on the `mini` and `run`
 # subcommands). The model is therefore pinned by the read-only opencode.jsonc
-# mounted at /etc/opencode/opencode.jsonc (`model` + the `enabled_providers`
-# filter), which the TUI honors. `ocs run` still pins explicitly with `-m`
+# mounted at /etc/opencode/opencode.jsonc (`model` + the `policies`
+# provider allowlist), which the TUI honors. `ocs run` still pins explicitly with `-m`
 # (opencode run DOES have --model).
 # --standalone (OpenCode 2) keeps the server private to this container:
 # without it the client auto-starts a shared background service that would
@@ -290,10 +290,10 @@ TMUX_PANE_ENV="-e TERM=${PANE_TERM} -e COLORTERM=${PANE_COLORTERM} -e LANG=${PAN
 # do RGB passthrough, so they get it.
 term_is_truecolor() {
   case "${COLORTERM:-}" in
-    truecolor|TrueColor|TRUECOLOR|24bit|24-bit) return 0 ;;
+    truecolor|truecolour|TrueColor|TrueColour|TRUECOLOR|TRUECOLOUR|24bit|24-bit) return 0 ;;
   esac
   case "${PANE_TERM:-}" in
-    *256color|xterm-direct|alacritty|kitty|wezterm|foot*|rxvt-unicode*) return 0 ;;
+    *256color|*kitty*|xterm-direct|ghostty|*ghostty*|alacritty|wezterm|foot*|rxvt-unicode*|st|contour*|konsole|gnome*) return 0 ;;
   esac
   return 1
 }
@@ -319,9 +319,10 @@ attach_tui() {
     exec "${CONTAINER_RUNTIME}" exec -i -t -e TERM="${PANE_TERM}" -e COLORTERM="${PANE_COLORTERM}" \
       --user dev "${DETACH_NAME}" tmux attach-session -t "${TMUX_SESSION}"
   fi
-  # Non-truecolour terminal (e.g. bare 'xterm'): plain attach, let tmux
-  # quantise to the terminal's palette (no RGB claimed, so nothing to garble).
-  exec "${CONTAINER_RUNTIME}" exec -i -t --user dev "${DETACH_NAME}" \
+  # Non-truecolour terminal (e.g. bare 'xterm'): attach with the caller's
+  # TERM only (no COLORTERM — that would falsely claim RGB), so tmux renders
+  # at least the caller's palette instead of falling back to 'xterm'.
+  exec "${CONTAINER_RUNTIME}" exec -i -t -e TERM="${PANE_TERM}" --user dev "${DETACH_NAME}" \
     tmux attach-session -t "${TMUX_SESSION}"
 }
 

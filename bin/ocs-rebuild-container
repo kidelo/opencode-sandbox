@@ -929,7 +929,7 @@ fi
 # re-bakes it too. The codex/claude chains work the same way
 # (OCS_CODEX_BASE_DEPS / OCS_CLAUDE_BASE_DEPS + the *-full
 # ocs-<engine>-upstream-api stamp).
-OCS_BASE_API="27"
+OCS_BASE_API="31"
 # Single source of the glab (GitLab CLI) bake pinned into ocs-base
 # (config/base.Dockerfile). GLAB_VERSION is the release tag; GLAB_SHA256 is
 # the sha256 of the pinned linux_amd64 .deb fetched from the GitLab generic
@@ -963,7 +963,7 @@ LITELLM_PLUGIN_SHA256="3649c364a69b2b843775228234d0d4585491e9c7fb3101b4603c0f6ec
 # when OCS_BASE_API is untouched (the LiteLLM pattern).
 DCP_VERSION="3.2.2"
 DCP_SHA256="deffbfa37a079180998f6f8a6f86f4b2c04f53c650f667e5ab4f035754406933"
-OPENCODE_BUILD_VERSION="2.4.4"
+OPENCODE_BUILD_VERSION="2.6.7"
 # Single source of the pi-bake stack version (stamped as the ocs-pi-deps label
 # and checked in the pi-base reuse keys): the pi CLI + extra plugins baked
 # into the pi bases. Node version tracks the prebuilt toolchain in the bases

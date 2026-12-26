@@ -164,7 +164,9 @@ EP_IP="${SUBNET_BASE%.0}.254"
 # to /etc/ocs-env.txt — case 32 cross-checks it against the harness-forwarded
 # host value). The entrypoint + artifact shape are baked into the -test image,
 # so a cached image must be re-built — bump.
-TEST_API="24"
+# v25: OpenCode 2.6.7 release (OCS_BASE_API 28) — re-bake against the new
+# opencode base so the suite tests the 2.6.7 CLI + template changes.
+TEST_API="25"
 
 # The test image is FROM the project's own engine base (the rebuild script's
 # OCS_TEST_BASE_IMAGE dispatch): pi projects test on ocs-pi-minimal, codex
